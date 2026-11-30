@@ -11,7 +11,7 @@
     "api_key": {
       "type": "string",
       "title": "per.hr key (optional)",
-      "description": "Leave this empty: run npx perhr setup (or perhr login) and this computer gets a key of its own. A key from per.hr (Configure → Data → Claude Code) still works here, and so does ~/.perhr/key.",
+      "description": "Leave this empty: run npx perhr setup (or perhr login) and this computer gets a key of its own. A key from per.hr (Configure → per.hr for AI) still works here, and so does ~/.perhr/key.",
       "sensitive": true,
       "required": false
     },

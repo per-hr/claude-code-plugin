@@ -67,7 +67,7 @@ A branch named with the reference (for example `feat/pay-214-reset`) attaches th
 
 The plugin includes the `perhr` command (the same as `npx perhr`), so Claude can list and change clients, projects, time, Plan items and invoices for you. Reads run without asking. Every change shows Claude Code's own prompt with the full command, once setup adds per.hr's rules to your settings. Sending invoices and anything involving money is approved on per.hr in your browser. Rates are typed by you at the keyboard, never by Claude.
 
-## What's sent
+## What's Sent
 
 Hook events (session start and end, prompt submitted, turn finished, subagent started and stopped) with the session id, the repo's remote, folder name and branch, the time, the plugin's version, and whether a prompt was one of the plugin's commands (checked on your computer). Notes and `/perhr:end` summaries are sent as Claude wrote them; Claude writes them about the work itself, never mentioning Claude, AI or the tools used, since clients see them on invoices. Prompts, code and file contents stay on your computer. per.hr discards events from repos you haven't linked, and never connects to your repos on GitHub, Bitbucket or anywhere else.
 
@@ -77,7 +77,7 @@ When per.hr can't be reached, events wait on your computer (`~/.perhr/queue.json
 
 **Commits and pull requests:** Claude Code adds a "Co-Authored-By: Claude" line to commits and a "Generated with Claude Code" line to pull requests unless you turn them off. To keep them out, add `"attribution": { "commit": "", "pr": "" }` to your user settings (`~/.claude/settings.json`). per.hr itself never writes to commits, pull requests, issues or tickets.
 
-## Turning it off
+## Turning It Off
 
 `perhr logout` disconnects this computer and keeps everything else. `perhr uninstall` takes per.hr off the computer: it disconnects the key, uninstalls this plugin, removes per.hr's rules, status line and compute from your Claude Code settings (the previous file is saved beside it), and deletes `~/.perhr`. Your per.hr account and everything recorded stay as they are.
 
