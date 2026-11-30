@@ -21,8 +21,9 @@ Get started
 
 Work
   perhr client list | add | show | edit | emails | archive
-  perhr client edit <client> --payment   This client's own payment details (typed at the keyboard)
+  perhr client edit <client> --payment   Custom payment details for this client (typed at the keyboard)
   perhr project list | add
+  perhr handoff --project [<name>]       A project's history for a new Claude conversation (no money)
   perhr repo list | link [--project <name>]
   perhr time list | log <hours> --project <name>
   perhr plan list | add <title> --project <name> [--estimate 2]

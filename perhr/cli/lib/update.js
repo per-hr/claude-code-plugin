@@ -90,6 +90,10 @@ export async function askAutoUpdate(f, confirm) {
 export function maybeCheck() {
   try {
     if (fromNpx || process.env.PERHR_NO_UPDATE || process.env.CI) return;
+    // Never from inside a Claude Code session (/perhr:start and the plugin's other commands run perhr
+    // there, where a prompt's PERHR_NO_UPDATE doesn't reach): updates come from a terminal, per.hr
+    // Desktop or perhr update instead (0.10.0)
+    if (process.env.CLAUDECODE) return;
     const s = readState();
     if (s.checkedAt && Date.now() - new Date(s.checkedAt).getTime() < DAY) return;
     // Mark the check as started, so a burst of commands starts one background copy

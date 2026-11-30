@@ -138,7 +138,10 @@ export const COMMANDS = {
     // In a folder Claude Code is recording: this session's Plan items, time and cost (the plugin's /perhr:status)
     const state = sessionState(currentTop() ?? process.cwd())?.state ?? null;
     let sessionText = null;
+    // This folder has a session, but per.hr didn't answer for it: say so, rather than quietly showing another (0.10.0)
+    let sessionMissed = false;
     if (state?.session) sessionText = (await session("status", [], { ...f, json: true }).catch(() => null))?.reply ?? null;
+    if (state?.session && !sessionText) sessionMissed = true;
     if (sessionText && !f.json) out(sessionText);
     // Everything waiting, from per.hr (while the per.hr CLI isn't on for the account, only the session part shows)
     let s = null;
@@ -148,9 +151,12 @@ export const COMMANDS = {
       if (sessionText && ["not_available", "unauthorized", "key_revoked"].includes(e.code)) return { session: sessionText };
       throw e;
     }
+    // The newest session in this computer's workspace isn't necessarily this folder's: name the workspace
+    const where = !sessionText && s.session ? ((await call("GET", "me").catch(() => null))?.workspace?.name ?? null) : null;
     if (!f.json) {
       if (!sessionText) {
-        if (s.session) out(`${green("●")} ${s.session.status === "paused" ? "Paused" : "Recording"}: ${s.session.item ?? s.session.repo}`);
+        if (sessionMissed) out(yellow("Couldn't read this folder's session from per.hr. It may be in another workspace, or per.hr is busy; try again in a moment."));
+        if (s.session) out(`${green("●")} ${s.session.status === "paused" ? "Paused" : "Recording"}${where ? ` in ${where}` : ""}: ${s.session.item ?? s.session.repo}`);
         else out(dim("No session recording."));
       }
       out(`Today: ${hours(s.today.hoursWorked)} worked, ${hours(s.today.agentHours)} agent`);
@@ -159,7 +165,16 @@ export const COMMANDS = {
         for (const w of s.waiting) out(`  ${w.what}${dim(`, waiting on ${w.who}`)}${w.fix ? `  ${cyan(w.fix)}` : ""}`);
       }
     }
-    return { ...s, ...(sessionText ? { sessionReply: sessionText } : {}) };
+    return { ...s, ...(sessionText ? { sessionReply: sessionText } : {}), ...(sessionMissed ? { sessionMissed: true } : {}), ...(where ? { workspaceName: where } : {}) };
+  },
+
+  /** perhr handoff --project [<name>]: a project's history as plain text for a new Claude conversation (hours only, no money) */
+  async handoff(p, f) {
+    if (f.project === undefined) throw new UsageError("perhr handoff --project [<name>]: the project's history, for a new Claude conversation. In a linked folder, --project alone uses its project.");
+    const project = await findProject(typeof f.project === "string" ? f.project : null);
+    const text = (await call("GET", `projects/${project.id}/history`))?.message ?? "";
+    if (!f.json) process.stdout.write(text.endsWith("\n") ? text : text + "\n");
+    return { project: project.name, history: text };
   },
 
   async doctor(_p, f) {
@@ -254,7 +269,7 @@ export const COMMANDS = {
     if (sub === "edit" && f.payment) {
       // Its own payment details, typed at the keyboard (never from Claude Code or a script)
       if (!tty()) throw new UsageError("Payment details are typed at the keyboard. Run this yourself in a terminal, or use Edit Client in per.hr.");
-      if (await confirm(f, `Use your default payment details for ${c.name}? (No: enter its own)`, false)) {
+      if (await confirm(f, `Use your default payment details for ${c.name}? (No: enter custom ones)`, false)) {
         await call("PUT", `clients/${c.id}/payment`, { paymentOwn: false }, { interactive: true });
         if (!f.json) out(green(`${c.name} uses your default payment details.`));
         return { paymentOwn: false };
