@@ -11,7 +11,7 @@
 // each turn's end, the count of new commits in each of those repos goes too.
 // The reply is printed for SessionStart, and for a prompt when per.hr sends a reminder; Claude Code
 // shows it to Claude as context.
-import { closeSync, existsSync, openSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,10 +19,11 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.10.0";
+const VERSION = "0.10.1";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
+const QUEUE_HOME = HOME;
 const MAX_QUEUE = 5000;
 // The heartbeat: at most one per session in this long
 const BEATS = join(HOME, "beats");
@@ -66,49 +67,96 @@ async function post(server, key, body, ms) {
 // Worth trying again later: per.hr unreachable, busy, or failing
 const retry = (s) => s === 0 || s === 429 || s >= 500;
 
+/**
+ * The queue's lock: one flush at a time. It holds a token, so a flush that outlives the 60-second
+ * stale rule never deletes the lock a newer flush took (A290-011).
+ */
 function lock() {
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
     if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs > 60_000) rmSync(LOCK, { force: true });
-    closeSync(openSync(LOCK, "wx"));
-    return true;
+    const fd = openSync(LOCK, "wx");
+    writeFileSync(fd, token);
+    closeSync(fd);
+    return token;
   } catch {
-    return false;
+    return null;
+  }
+}
+function unlock(token) {
+  try {
+    if (readFileSync(LOCK, "utf8") === token) rmSync(LOCK, { force: true });
+  } catch {}
+}
+
+/** Waiting events go to the end of the queue file; only a flush ever takes lines out, and it takes the whole file aside first */
+function queue(item) {
+  mkdirSync(QUEUE_HOME, { recursive: true });
+  appendFileSync(QUEUE, JSON.stringify(item) + "\n", { mode: 0o600 });
+}
+
+/** Files a flush took aside and hasn't finished sending, oldest first */
+function sending() {
+  try {
+    return readdirSync(QUEUE_HOME)
+      .filter((f) => f.startsWith("queue-sending-") && f.endsWith(".jsonl"))
+      .sort()
+      .map((f) => join(QUEUE_HOME, f));
+  } catch {
+    return [];
   }
 }
 
-function queue(item) {
-  mkdirSync(HOME, { recursive: true });
-  appendFileSync(QUEUE, JSON.stringify(item) + "\n", { mode: 0o600 });
-  // Never let it grow without limit: the oldest go first
-  const lines = readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
-  if (lines.length > MAX_QUEUE) writeFileSync(QUEUE, lines.slice(-MAX_QUEUE).join("\n") + "\n", { mode: 0o600 });
-}
-
-/** Send what's waiting, oldest first; stop at the first that can't go yet. True when the queue is empty. */
-async function flush(server, key) {
-  if (!existsSync(QUEUE)) return true;
-  if (!lock()) return false;
+/**
+ * Send what's waiting, oldest first, for up to `budget` ms; stop at the first that can't go yet. True
+ * when nothing waits. The queue file is renamed aside before sending, so events other sessions add
+ * meanwhile go into a new file and are never erased, and the aside file is rewritten after each event
+ * per.hr takes, so a flush cut short (a hook's time limit) doesn't send those again (A290-010, 011).
+ */
+async function flush(send, budget) {
+  if (!existsSync(QUEUE) && !sending().length) return true;
+  const token = lock();
+  if (!token) return false;
+  const until = Date.now() + budget;
   try {
-    const lines = readFileSync(QUEUE, "utf8").split("\n").filter(Boolean);
-    let sent = 0;
-    for (const line of lines.slice(0, 300)) {
-      let item;
+    if (existsSync(QUEUE)) {
       try {
-        item = JSON.parse(line);
-      } catch {
-        sent++;
-        continue;
-      }
-      const r = await post(server, key, item.body ?? item, 5000);
-      if (retry(r.status)) break;
-      sent++;
+        renameSync(QUEUE, join(QUEUE_HOME, `queue-sending-${Date.now()}-${process.pid}.jsonl`));
+      } catch {}
     }
-    const rest = lines.slice(sent);
-    if (rest.length) writeFileSync(QUEUE, rest.join("\n") + "\n", { mode: 0o600 });
-    else rmSync(QUEUE, { force: true });
-    return rest.length === 0;
+    // Never let it grow without limit: the oldest go first
+    const files = sending();
+    let total = 0;
+    for (const f of [...files].reverse()) {
+      const lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
+      if (total >= MAX_QUEUE) rmSync(f, { force: true });
+      else if (total + lines.length > MAX_QUEUE) writeFileSync(f, lines.slice(-(MAX_QUEUE - total)).join("\n") + "\n", { mode: 0o600 });
+      total += lines.length;
+    }
+    for (const f of sending()) {
+      let lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
+      while (lines.length) {
+        const left = until - Date.now();
+        if (left < 500) return false;
+        try {
+          utimesSync(LOCK, new Date(), new Date());
+        } catch {}
+        let item = null;
+        try {
+          item = JSON.parse(lines[0]);
+        } catch {}
+        if (item) {
+          const r = await send(item.body ?? item, Math.min(5000, left));
+          if (retry(r.status)) return false;
+        }
+        lines = lines.slice(1);
+        if (lines.length) writeFileSync(f, lines.join("\n") + "\n", { mode: 0o600 });
+        else rmSync(f, { force: true });
+      }
+    }
+    return !existsSync(QUEUE);
   } finally {
-    rmSync(LOCK, { force: true });
+    unlock(token);
   }
 }
 
@@ -214,14 +262,22 @@ async function main() {
       (await import("../cli/lib/update.js")).maybeCheck();
     } catch {}
   }
+  // The session's end: Claude Code gives this hook 5 seconds, so it's saved first and then sent with
+  // what waits. Cut short, it goes with the next event that gets through (A290-047).
+  const send = (b, ms) => post(server, k.key, b, ms);
+  if (event === "SessionEnd") {
+    queue({ body });
+    await flush(send, 3500);
+    return;
+  }
   // Anything waiting goes first, so per.hr sees events in the order they happened
-  const clear = await flush(server, k.key);
+  const clear = await flush(send, start ? 3000 : 8000);
   if (!clear) {
     queue({ body });
     if (start) out("per.hr can't be reached right now, so this session's events are being saved on this computer and will be sent when it's back. Tell the person this once, then carry on with their task.");
     return;
   }
-  const r = await post(server, k.key, body, start ? 8000 : 6000);
+  const r = await post(server, k.key, body, start ? 5000 : 6000);
   if (retry(r.status)) {
     queue({ body });
     if (start) out("per.hr can't be reached right now, so this session's events are being saved on this computer and will be sent when it's back. Tell the person this once, then carry on with their task.");
