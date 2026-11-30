@@ -1,0 +1,26 @@
+{
+  "name": "perhr",
+  "version": "0.10.0",
+  "description": "Bill clients for your Codex work: per.hr records your time, agent time, tokens and what shipped, matched to the client, project and Plan item. Only repos you link in per.hr are recorded; prompts and code are never sent.",
+  "author": { "name": "per.hr", "url": "https://per.hr" },
+  "homepage": "https://per.hr/ai/codex",
+  "repository": "https://github.com/per-hr/claude-code-plugin",
+  "license": "MIT",
+  "keywords": ["time tracking", "invoicing", "billing", "per.hr"],
+  "skills": "./codex/skills/",
+  "hooks": "./codex/hooks.json",
+  "interface": {
+    "displayName": "per.hr",
+    "shortDescription": "Bill clients for your Codex work",
+    "longDescription": "per.hr records each Codex session in a repo you linked: your time, agent time, tokens by model and what shipped, matched to the client, project and Plan item. Sessions wait in per.hr's Review for you to confirm before anything is billed. Prompts, code and Codex's replies are never sent. Sign in once with npx perhr setup.",
+    "developerName": "per.hr",
+    "category": "Productivity",
+    "capabilities": [],
+    "websiteURL": "https://per.hr/ai/codex",
+    "privacyPolicyURL": "https://per.hr/privacy",
+    "termsOfServiceURL": "https://per.hr/terms",
+    "defaultPrompt": ["Start per.hr Plan item PAY-214 for this session"],
+    "brandColor": "#3AAA2E",
+    "brandColorDark": "#3AAA2E"
+  }
+}

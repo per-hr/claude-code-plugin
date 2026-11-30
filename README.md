@@ -30,7 +30,17 @@ Needs Node 18.17 or later and `git`.
 
 ## Codex
 
-per.hr records Codex sessions too. Codex doesn't use this plugin: the per.hr CLI adds per.hr's hooks to Codex instead. Run `npx perhr setup` and say yes when it asks about Codex, or `perhr setup --step codex` on a computer that's already set up. The next time Codex starts, it shows the new hooks for review; look over what each one runs and approve them. Claude Code and Codex sessions record side by side. More: [per.hr With Codex](https://per.hr/ai/codex).
+per.hr records Codex sessions too, in either of two ways. Claude Code and Codex sessions record side by side. More: [per.hr With Codex](https://per.hr/ai/codex).
+
+**With the CLI (Codex CLI and Codex desktop).** Run `npx perhr setup` and say yes when it asks about Codex, or `perhr setup --step codex` on a computer that's already set up. The CLI adds per.hr's hooks to Codex's hooks.json. The next time Codex starts, it shows the new hooks for review; look over what each one runs and approve them.
+
+**As a Codex plugin (Codex desktop).** This repo is also a Codex plugin marketplace:
+
+```
+codex plugin marketplace add per-hr/claude-code-plugin
+```
+
+Then install per.hr from the plugin directory in Codex desktop, review its hooks when Codex asks, and sign this computer in once with `npx perhr setup`. The plugin's hook script is kept the same between versions, so updates shouldn't ask you to review it again. If the CLI's hooks are already in Codex's hooks.json, the plugin's hook steps aside, so no session is recorded twice. The plugin also adds a `$perhr` skill that tells Codex how to start and end Plan items with `npx perhr`.
 
 ## per.hr Desktop
 
