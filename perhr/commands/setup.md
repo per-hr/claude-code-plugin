@@ -1,6 +1,6 @@
 ---
 description: Set up per.hr for AI here in Claude Code, one step at a time
-allowed-tools: Bash(perhr setup:*), Bash(perhr login:*), Bash(perhr doctor:*), Bash(node:*)
+allowed-tools: Bash(perhr setup:*), Bash(perhr login:*), Bash(perhr doctor:*)
 ---
 
 Help me finish setting up per.hr for AI, in this chat.
@@ -9,9 +9,9 @@ Help me finish setting up per.hr for AI, in this chat.
 2. For the next step that isn't done, tell me in a sentence or two what it's for, then ask me for what it needs, in the chat. Then run it with flags and `--json`, and tell me the result in one line. The flags for each step:
    - work: `perhr setup --step work --work solo|shop|member`. More than one can apply, with commas: `--work solo,member`. With `member` alone, the rest of setup uses my team; if I'm on more than one, ask me which and add `--team "<team name>"`
    - account: `perhr setup --step account --note "<anything for per.hr>"`
-   - business: `perhr setup --step business --business-name "…" --name "…" --address "…" --email …`
+   - business: `perhr setup --step business --business-name "…" --name "…" --address1 "…" [--address2 "…"] --city "…" --state "…" --zip "…" --country "…" --email …` (the country in two letters, like US)
    - paid: `perhr setup --step paid --stripe`, or instructions with `--zelle`, `--venmo`, `--paypal`, `--payoneer`, `--other`, or both (`--stripe` together with any of the instruction flags); ask me which
-   - clients: `perhr setup --step clients --name "…" --email … --basis time|delivered --project "…"` (add `--send` to send the client's confirmation email now; ask me first)
+   - clients: `perhr setup --step clients --name "…" --email … --basis time|delivered --project "…"` (the client's confirmation email goes out only when I run `perhr client emails "…" --send` myself in a terminal)
    - claude: `perhr setup --step claude --yes --auto-update` (it changes my Claude Code settings: tell me what it adds and ask me first; also ask whether perhr should keep itself up to date, checking once a day and installing new releases in the background, and pass `--no-auto-update` if I say no)
    - repos: `perhr setup --step repos --project "…"` in the repo's folder (ask me which project)
    - check: `perhr setup --step check`; try: tell me how to record a first session

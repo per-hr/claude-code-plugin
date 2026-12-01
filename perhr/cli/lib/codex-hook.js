@@ -16,9 +16,9 @@ import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { gitRemote } from "./git.js";
-import { DIR, repoState, stateFile, writeJsonAtomic } from "./config.js";
+import { DIR, repoState, safeBase, stateFile, writeJsonAtomic } from "./config.js";
 
-export const HOOK_VERSION = "0.10.1";
+export const HOOK_VERSION = "0.11.0";
 const QUEUE = join(DIR, "queue.jsonl");
 const LOCK = join(DIR, "queue.lock");
 const QUEUE_HOME = DIR;
@@ -46,9 +46,9 @@ function keyOf() {
 }
 
 const server = () => {
-  if (process.env.PERHR_API) return process.env.PERHR_API.replace(/\/+$/, "");
+  if (process.env.PERHR_API) return safeBase(process.env.PERHR_API);
   try {
-    return (JSON.parse(readFileSync(join(DIR, "config.json"), "utf8"))?.api || "https://per.hr").replace(/\/+$/, "");
+    return safeBase(JSON.parse(readFileSync(join(DIR, "config.json"), "utf8"))?.api);
   } catch {
     return "https://per.hr";
   }
@@ -293,6 +293,8 @@ async function sendLater(file) {
  * (perhr update --background, from the PATH). This copy of the hook has no updater of its own.
  */
 function dailyCheck() {
+  // Off where perhr's own updates are off: PERHR_NO_UPDATE, CI (A290-091)
+  if (process.env.PERHR_NO_UPDATE || process.env.CI) return;
   try {
     let s = {};
     try {

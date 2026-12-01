@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { backupOnce, writeTextAtomic } from "./config.js";
 
 // The per.hr rules in Claude Code's user settings (~/.claude/settings.json), added by setup with
 // your consent. Reads run without asking; changes always show Claude Code's own "Claude wants to
@@ -119,10 +120,9 @@ export function apply(p, { statusLine = true } = {}) {
   next.permissions.allow = [...(settings.permissions?.allow ?? []), ...p.allow];
   next.permissions.ask = [...(settings.permissions?.ask ?? []), ...p.ask];
   if (statusLine && p.statusLine === "free") next.statusLine = STATUS_LINE;
-  mkdirSync(join(SETTINGS, ".."), { recursive: true });
-  if (existsSync(SETTINGS)) copyFileSync(SETTINGS, `${SETTINGS}.perhr-backup`);
-  writeFileSync(SETTINGS, JSON.stringify(next, null, 2) + "\n");
-  return { backup: existsSync(`${SETTINGS}.perhr-backup`) ? `${SETTINGS}.perhr-backup` : null };
+  const backup = backupOnce(SETTINGS);
+  writeTextAtomic(SETTINGS, JSON.stringify(next, null, 2) + "\n");
+  return { backup };
 }
 
 // Compute: Claude Code's own telemetry (cost, tokens, models, commits, pull requests), sent to per.hr
@@ -139,7 +139,7 @@ const computeEnv = (api, key) => ({
 
 /**
  * Where compute stands in the settings file: "current" (per.hr, with this key), "older" (per.hr, with
- * another key, such as one made in Configure → per.hr for AI), "elsewhere" (telemetry already goes to another
+ * another key, such as one made in Configure → Devices & Keys), "elsewhere" (telemetry already goes to another
  * service, so setup leaves it alone) or "none"
  */
 export function computeState(api, key, settings = readSettings()) {
@@ -154,14 +154,13 @@ export function computeState(api, key, settings = readSettings()) {
 export function applyCompute(api, key) {
   const settings = readSettings();
   const next = { ...settings, env: { ...(settings.env ?? {}), ...computeEnv(api, key) } };
-  mkdirSync(join(SETTINGS, ".."), { recursive: true });
-  if (existsSync(SETTINGS)) copyFileSync(SETTINGS, `${SETTINGS}.perhr-backup`);
-  writeFileSync(SETTINGS, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  backupOnce(SETTINGS);
+  writeTextAtomic(SETTINGS, JSON.stringify(next, null, 2) + "\n");
 }
 
 /**
  * Take per.hr back out of the settings file (perhr uninstall): its rules, its status line, and compute
- * when it goes to per.hr. Everything else stays, and the previous file is saved beside it.
+ * when it goes to per.hr. Everything else stays, and the file as it was before per.hr stays beside it.
  */
 export function removeOurs(api) {
   if (!existsSync(SETTINGS)) return { rules: 0, statusLine: false, compute: false };
@@ -185,10 +184,25 @@ export function removeOurs(api) {
     for (const k of Object.keys(computeEnv(api, ""))) delete next.env[k];
   }
   if (rules || statusLine || compute) {
-    copyFileSync(SETTINGS, `${SETTINGS}.perhr-backup`);
-    writeFileSync(SETTINGS, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+    backupOnce(SETTINGS);
+    writeTextAtomic(SETTINGS, JSON.stringify(next, null, 2) + "\n");
   }
+  forgetKeyInBackup(api);
   return { rules, statusLine, compute };
+}
+
+/**
+ * Older versions saved the settings file beside itself each time, so the backup can hold per.hr's
+ * compute settings with this computer's key. Uninstall takes those out of it too (A290-049).
+ */
+function forgetKeyInBackup(api) {
+  const backup = `${SETTINGS}.perhr-backup`;
+  try {
+    const b = JSON.parse(readFileSync(backup, "utf8"));
+    if (!String(b?.env?.OTEL_EXPORTER_OTLP_ENDPOINT ?? "").startsWith(api)) return;
+    for (const k of Object.keys(computeEnv(api, ""))) delete b.env[k];
+    writeTextAtomic(backup, JSON.stringify(b, null, 2) + "\n");
+  } catch {}
 }
 
 /** For a status line that's already taken: what to add to the script that's there */

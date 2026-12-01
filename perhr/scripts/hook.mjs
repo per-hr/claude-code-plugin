@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.10.1";
+const VERSION = "0.11.0";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -29,6 +29,25 @@ const MAX_QUEUE = 5000;
 const BEATS = join(HOME, "beats");
 const BEAT_MS = 4 * 60_000;
 const env = (...names) => names.map((n) => process.env[n]).find((v) => v !== undefined && v !== "") ?? "";
+
+/**
+ * Where this computer's key goes: per.hr itself, or your own computer when PERHR_DEV=1 (for working on
+ * per.hr). Anything else (a PERHR_SERVER set by a cloned repo's .claude/settings.json, say) goes to
+ * https://per.hr instead, so the key never reaches another server. The same rule as perhr's safeBase.
+ */
+function safeBase(raw) {
+  const s = String(raw ?? "").trim();
+  if (s) {
+    try {
+      const u = new URL(s);
+      if (!u.username && !u.password) {
+        if (u.protocol === "https:" && (u.hostname === "per.hr" || u.hostname.endsWith(".per.hr"))) return u.origin;
+        if (process.env.PERHR_DEV === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return u.origin;
+      }
+    } catch {}
+  }
+  return "https://per.hr";
+}
 
 async function stdin() {
   let text = "";
@@ -184,7 +203,7 @@ function beatDue(session) {
 async function main() {
   const k = keyOf();
   if (!k) return;
-  const server = (env("PERHR_SERVER", "CLAUDE_PLUGIN_OPTION_SERVER", "CLAUDE_PLUGIN_OPTION_server") || "https://per.hr").replace(/\/+$/, "");
+  const server = safeBase(env("PERHR_SERVER", "CLAUDE_PLUGIN_OPTION_SERVER", "CLAUDE_PLUGIN_OPTION_server"));
   let input = {};
   try {
     input = JSON.parse(await stdin());
@@ -257,10 +276,8 @@ async function main() {
     try {
       writeJsonAtomic(join(HOME, "plugin.json"), { version: VERSION, at: body.at }, 0o644);
     } catch {}
-    // Once a day, the background check for a newer per.hr (it never holds up the session)
-    try {
-      (await import("../cli/lib/update.js")).maybeCheck();
-    } catch {}
+    // No update check here: Claude Code runs this hook with CLAUDECODE set, and perhr's updates come
+    // from a terminal, per.hr Desktop or perhr update (A290-091)
   }
   // The session's end: Claude Code gives this hook 5 seconds, so it's saved first and then sent with
   // what waits. Cut short, it goes with the next event that gets through (A290-047).

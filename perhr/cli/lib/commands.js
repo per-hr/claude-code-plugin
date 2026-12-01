@@ -61,15 +61,20 @@ export const COMMANDS = {
 
   async logout(_p, f) {
     const k = loadKey();
+    // Disconnect this computer on per.hr too, so its key stops working everywhere. Said only when per.hr
+    // confirmed it (A290-096).
+    let disconnected = false;
     if (k?.from === "login") {
-      // Disconnect this computer on per.hr too, so its key stops working everywhere
       const me = await call("GET", "keys").catch(() => null);
       const mine = me?.keys?.find((x) => x.thisComputer);
-      if (mine) await call("DELETE", `keys/${mine.id}`).catch(() => null);
+      if (mine) disconnected = await call("DELETE", `keys/${mine.id}`).then(() => true, () => false);
     }
     forgetKey();
-    if (!f.json) out("Signed out. This computer is disconnected from per.hr.");
-    return { signedOut: true };
+    if (!f.json) {
+      if (disconnected || k?.from !== "login") out("Signed out. This computer is disconnected from per.hr.");
+      else out(yellow("Signed out here, but per.hr couldn't be told, so this computer's key still works there.") + dim(" Disconnect it on per.hr: Configure → Devices & Keys."));
+    }
+    return { signedOut: true, disconnected };
   },
 
   // Take per.hr off this computer: its key, the plugin, the rules and compute in Claude Code's
@@ -86,7 +91,9 @@ export const COMMANDS = {
       return { removed: false };
     }
     const api = apiBase();
-    await COMMANDS.logout([], { json: true }).catch(() => null);
+    const hadKey = loadKey()?.from === "login";
+    const signedOut = await COMMANDS.logout([], { json: true }).catch(() => null);
+    const disconnected = !!signedOut?.disconnected;
     let settings = { rules: 0, statusLine: false, compute: false };
     let settingsError = null;
     try {
@@ -106,16 +113,17 @@ export const COMMANDS = {
     if (hadDir) rmSync(DIR, { recursive: true, force: true });
     if (!f.json) {
       out(green("\nRemoved from this computer."));
+      if (!disconnected && hadKey) out(`  ${yellow("○")} per.hr couldn't be told, so this computer's key still works there. Disconnect it on per.hr: Configure → Devices & Keys.`);
       out(`  ${plugin ? green("✓") : yellow("○")} ${plugin ? "The plugin is uninstalled." : "Claude Code didn't uninstall the plugin (it may not be installed). To check: claude plugin list"}`);
       if (codex) out(`  ${green("✓")} per.hr's hooks are out of Codex's hooks.json.`);
       if (settingsError) out(`  ${yellow("○")} ${settingsError}`);
-      else out(`  ${green("✓")} Claude Code settings: ${settings.rules} rules${settings.statusLine ? ", the status line" : ""}${settings.compute ? ", compute" : ""} removed${settings.rules || settings.statusLine || settings.compute ? dim(` (the previous file is ${SETTINGS}.perhr-backup)`) : ""}.`);
+      else out(`  ${green("✓")} Claude Code settings: ${settings.rules} rules${settings.statusLine ? ", the status line" : ""}${settings.compute ? ", compute" : ""} removed${settings.rules || settings.statusLine || settings.compute ? dim(` (an earlier copy is ${SETTINGS}.perhr-backup)`) : ""}.`);
       out(dim("\nStill yours to do, if they apply:"));
-      out(dim("  A key made in per.hr (Configure → per.hr for AI) isn't tied to this computer: revoke it there."));
+      out(dim("  A key made in per.hr (Configure → Devices & Keys) isn't tied to this computer: revoke it there."));
       out(dim("  The perhr command, if you installed it for every terminal: npm uninstall -g perhr"));
       out(dim("  Closing your per.hr account is separate, in Settings on per.hr."));
     }
-    return { removed: true, plugin, settings, settingsError, ...(codex ? { codex } : {}), deleted: hadDir ? DIR : null };
+    return { removed: true, disconnected, plugin, settings, settingsError, ...(codex ? { codex } : {}), deleted: hadDir ? DIR : null };
   },
 
   async whoami(_p, f) {
@@ -255,6 +263,8 @@ export const COMMANDS = {
       await askClientPayment(f, c);
       return c;
     }
+    // Only from a keyboard: Claude Code and scripts never email a client (per.hr refuses it too)
+    if (sub === "emails" && (f.send || f.resend) && !tty()) throw new UsageError(`Confirmation emails go to your client only when you run this yourself in a terminal: perhr client emails "${p[1] ?? "<client>"}" --send`);
     const c = await findClient(p[1]);
     if (sub === "show") {
       const [full, ai] = await Promise.all([call("GET", `clients/${c.id}`), call("GET", `clients/${c.id}/ai`)]);
@@ -292,7 +302,8 @@ export const COMMANDS = {
     }
     if (sub === "emails") {
       if (f.send || f.resend) {
-        await call("POST", `clients/${c.id}/confirmation`, {});
+        if (!(await confirm({}, `Email ${c.name} a confirmation now?`, true))) return { cancelled: true };
+        await call("POST", `clients/${c.id}/confirmation`, {}, { interactive: true });
         if (!f.json) out(green("Sent the confirmation email."));
         return { sent: true };
       }
@@ -455,7 +466,7 @@ export const COMMANDS = {
     if (sub === "open") {
       if (!p[1]) throw new UsageError("perhr invoice open <INV-0001>");
       const r = await call("GET", `invoices/${encodeURIComponent(p[1])}/preview`);
-      const base = loadConfig().api || "https://per.hr";
+      const base = apiBase();
       openBrowser(`${base}/invoices/${r.invoice.id}`);
       if (!f.json) out(`Opened ${r.invoice.number} in per.hr, where you can download the PDF.`);
       return { opened: r.invoice.id };
@@ -494,7 +505,7 @@ export const COMMANDS = {
     if (sub === "open") {
       if (!p[1]) throw new UsageError("perhr estimate open <EST-0001>");
       const r = await call("GET", `estimates/${encodeURIComponent(p[1])}/preview`);
-      openBrowser(`${loadConfig().api || "https://per.hr"}/invoices/estimates/${r.estimate.id}`);
+      openBrowser(`${apiBase()}/invoices/estimates/${r.estimate.id}`);
       return { opened: r.estimate.id };
     }
     if (sub === "send") {
@@ -657,7 +668,7 @@ export const COMMANDS = {
       return { file: outFile, included: file.included.length, skipped: file.skipped, total: file.total };
     }
     if (sub === "open" || sub === "mark-paid") {
-      const base = loadConfig().api || "https://per.hr";
+      const base = apiBase();
       openBrowser(`${base}/pay`);
       if (!f.json) out(`Opened per.hr's Pay page${sub === "mark-paid" ? ", where you mark people paid" : ""}.`);
       return { opened: true };
@@ -672,7 +683,7 @@ export const COMMANDS = {
   },
 
   async open(p) {
-    const base = loadConfig().api || "https://per.hr";
+    const base = apiBase();
     openBrowser(`${base}/${p[0] === "review" ? "work/review" : p[0] === "plan" ? "work" : "dashboard"}`);
     return { ok: true };
   },

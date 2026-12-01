@@ -61,6 +61,29 @@ export function saveConfig(patch) {
 export const stateFile = (top) => join(DIR, "state", `${createHash("sha256").update(String(top).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()).digest("hex").slice(0, 16)}.json`);
 export const repoState = (top) => read(stateFile(top));
 
+/** Write a file whole or not at all: a temporary file beside it, then a rename over it */
+export function writeTextAtomic(path, text, mode = 0o600) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { mode });
+  try {
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * Save a file's copy as <file>.perhr-backup before per.hr first changes it. Later changes leave that
+ * copy alone, so it stays the file as it was before per.hr (A290-093). Returns the backup's path.
+ */
+export function backupOnce(path) {
+  const backup = `${path}.perhr-backup`;
+  if (existsSync(path) && !existsSync(backup)) writeTextAtomic(backup, readFileSync(path, "utf8"));
+  return existsSync(backup) ? backup : null;
+}
+
 export function writeJsonAtomic(path, value, mode = 0o600) {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${process.pid}`;
@@ -68,7 +91,26 @@ export function writeJsonAtomic(path, value, mode = 0o600) {
   renameSync(tmp, path);
 }
 
-export const apiBase = () => (process.env.PERHR_API || loadConfig().api || "https://per.hr").replace(/\/+$/, "");
+/**
+ * Where perhr and the Codex hook send this computer's key: per.hr itself, or your own computer when
+ * PERHR_DEV=1 (for working on per.hr). Anything else (a PERHR_API set by a cloned repo's settings,
+ * say) goes to https://per.hr instead, so the key never reaches another server (A290-048).
+ */
+export function safeBase(raw) {
+  const s = String(raw ?? "").trim();
+  if (s) {
+    try {
+      const u = new URL(s);
+      if (!u.username && !u.password) {
+        if (u.protocol === "https:" && (u.hostname === "per.hr" || u.hostname.endsWith(".per.hr"))) return u.origin;
+        if (process.env.PERHR_DEV === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return u.origin;
+      }
+    } catch {}
+  }
+  return "https://per.hr";
+}
+
+export const apiBase = () => safeBase(process.env.PERHR_API || loadConfig().api);
 
 /**
  * The folder whose session a perhr command belongs to, and its state: this repo (or folder), or a

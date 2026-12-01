@@ -34,7 +34,8 @@ export async function statusline() {
     cache = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : null;
   } catch {}
   if (!cache || Date.now() - cache.at > FRESH_MS) {
-    const s = await Promise.race([call("GET", "status").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+    // Gives up after 1.5 s, and the request stops with it, so no status line process lingers (A290-094)
+    const s = await call("GET", "status", undefined, { timeout: 1500 }).catch(() => null);
     if (s) {
       cache = { at: Date.now(), s };
       try {

@@ -1,6 +1,6 @@
 ---
 description: What's waiting in per.hr's Review, to confirm, dismiss or fix
-allowed-tools: Bash(perhr review:*), Bash(node:*)
+allowed-tools: Bash(perhr review:*)
 ---
 
 Run `perhr review` with the Bash tool and show me its reply as it is. If I ask to confirm or dismiss a session, run `perhr review confirm <id>` or `perhr review dismiss <id>` (Claude Code asks me first). Don't restate hours or money in your own words.

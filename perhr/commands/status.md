@@ -1,6 +1,6 @@
 ---
 description: This session's Plan items, time and cost in per.hr, and anything waiting
-allowed-tools: Bash(perhr status:*), Bash(node:*)
+allowed-tools: Bash(perhr status:*)
 ---
 
 Run `perhr status` with the Bash tool and show me its reply as it is. Don't restate money figures in your own words.

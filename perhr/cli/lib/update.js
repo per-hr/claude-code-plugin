@@ -9,14 +9,20 @@ import { bold, dim, err, fromNpx, green, out, tty, yellow } from "./ui.js";
 // Keeping per.hr up to date on this computer. Once a day a background copy of perhr asks npm for the
 // newest release. With updates on (config.json autoUpdate: true, asked in perhr setup), a newer release
 // in the same major version is installed with npm, then the new perhr brings along what this computer
-// has: the Claude Code plugin and the Codex hook copy. Only releases npm says were built with
-// provenance (per.hr's GitHub release workflow) are installed. A new major version always waits for
+// has: the Claude Code plugin and the Codex hook copy. Only releases whose npm provenance record names
+// per.hr's GitHub release workflow (per-hr/cli, publish.yml, the version's own tag) and this exact
+// package are installed, from the same registry that was checked. A new major version always waits for
 // the person. With updates off or never chosen, perhr only says once a day that a release is out.
 
 const STATE = join(DIR, "update.json");
 const LOCK = join(DIR, "update.lock");
 const DAY = 24 * 3600_000;
-const REGISTRY = process.env.PERHR_REGISTRY || "https://registry.npmjs.org/perhr";
+// npm's own registry, where perhr's releases and their provenance live. Checked and installed from the
+// same place: a registry set in .npmrc doesn't change it (A290-051). PERHR_DEV=1 allows another, for tests.
+const NPM = "https://registry.npmjs.org/";
+const REGISTRY = (process.env.PERHR_DEV === "1" && process.env.PERHR_REGISTRY) || `${NPM}perhr`;
+const REPO = "https://github.com/per-hr/cli";
+const WORKFLOW = ".github/workflows/publish.yml";
 const BIN = fileURLToPath(new URL("../bin/perhr.js", import.meta.url));
 const shell = process.platform === "win32";
 
@@ -54,6 +60,38 @@ export const sameMajor = (a, b) => parts(a)[0] === parts(b)[0];
 /** Built with provenance: npm records a SLSA provenance statement for the version */
 export const signed = (info) => /^https:\/\/slsa\.dev\/provenance\//.test(info?.dist?.attestations?.provenance?.predicateType ?? "");
 
+/**
+ * The provenance statement npm keeps for this version names per.hr's release: this package and its
+ * exact contents (the sha512 npm installs), built by per-hr/cli's publish.yml from the version's own
+ * tag (A290-051). npm checked the statement's signature when the release was published.
+ */
+export function fromOurRelease(statement, version, integrity) {
+  const subject = statement?.subject?.[0];
+  if (subject?.name !== `pkg:npm/perhr@${version}`) return false;
+  const want = /^sha512-/.test(integrity ?? "") ? Buffer.from(integrity.slice(7), "base64").toString("hex") : null;
+  if (!want || subject?.digest?.sha512 !== want) return false;
+  const wf = statement?.predicate?.buildDefinition?.externalParameters?.workflow;
+  return wf?.repository === REPO && wf?.path === WORKFLOW && wf?.ref === `refs/tags/v${version}`;
+}
+
+/** Fetch the version's provenance statement from npm and check it names per.hr's release */
+async function verified(version, info) {
+  if (!signed(info)) return false;
+  const url = info?.dist?.attestations?.url ?? "";
+  if (!url.startsWith(`${NPM}-/npm/v1/attestations/perhr@`) && process.env.PERHR_DEV !== "1") return false;
+  const r = await fetch(url, { headers: { Accept: "application/json", "User-Agent": `perhr/${VERSION}` }, signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) return false;
+  const doc = await r.json();
+  const slsa = (doc?.attestations ?? []).find((a) => /^https:\/\/slsa\.dev\/provenance\//.test(a?.predicateType ?? ""));
+  const payload = slsa?.bundle?.dsseEnvelope?.payload;
+  if (!payload) return false;
+  try {
+    return fromOurRelease(JSON.parse(Buffer.from(payload, "base64").toString("utf8")), version, info?.dist?.integrity);
+  } catch {
+    return false;
+  }
+}
+
 /** What per.hr has on this computer besides the command: the Claude Code plugin, the Codex hook copy */
 export function partsHere() {
   let claude = false;
@@ -79,7 +117,7 @@ export async function askAutoUpdate(f, confirm) {
   const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
   out(`\n${bold("Keep per.hr up to date on this computer?")}`);
   out(dim(`  Once a day, perhr checks for a newer release and installs it in the background: ${list}.`));
-  out(dim("  Only releases built and signed by per.hr's GitHub release are installed."));
+  out(dim("  Only releases that npm's provenance record says per.hr's GitHub release built are installed."));
   out(dim("  Turn it off or on any time: perhr update --off / --on"));
   const on = await confirm(f, "Keep it up to date?", true);
   saveConfig({ autoUpdate: on });
@@ -123,7 +161,7 @@ async function latest() {
 
 /** Install a release with npm, then let the new perhr bring the plugin and the Codex hook along */
 function install(version, { quiet }) {
-  execFileSync("npm", ["install", "-g", `perhr@${version}`], { stdio: quiet ? "ignore" : "inherit", shell, timeout: 300_000 });
+  execFileSync("npm", ["install", "-g", `perhr@${version}`, "--registry", NPM], { stdio: quiet ? "ignore" : "inherit", shell, timeout: 300_000 });
   // The new perhr, from the PATH: it knows its own plugin and hook
   const r = execFileSync("perhr", ["update", "--after", VERSION, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], shell, timeout: 300_000 });
   try {
@@ -169,7 +207,7 @@ export async function check({ quiet = true, force = false } = {}) {
     if (!version || compare(version, VERSION) <= 0) return { current: true, latest: version };
     if (!sameMajor(version, VERSION)) return { major: version };
     if (!force && autoUpdate() !== true) return { available: version };
-    if (!signed(info)) {
+    if (!(await verified(version, info).catch(() => false))) {
       saveState({ failed: { version, at: now, why: "unsigned" } });
       return { failed: version, why: "unsigned" };
     }
@@ -202,7 +240,7 @@ export function notice() {
     if (!v || compare(v, VERSION) <= 0 || !daily("noticeAt")) return;
     saveState({ noticeAt: new Date().toISOString() });
     if (!sameMajor(v, VERSION)) return err(yellow(`perhr ${v} is out. It's a bigger change, so it waits for you: see what changed at per.hr/docs/cli, then run npm install -g perhr@${parts(v)[0]}`));
-    if (s.failed?.version === v && s.failed.why === "unsigned") return err(yellow(`perhr ${v} is on npm without the signature from per.hr's release, so it wasn't installed.`));
+    if (s.failed?.version === v && s.failed.why === "unsigned") return err(yellow(`perhr ${v} is on npm without a provenance record from per.hr's GitHub release, so it wasn't installed.`));
     if (s.failed?.version === v) return err(yellow(`perhr ${v} is out, and this computer can't install it on its own.\nRun: npm install -g perhr@${v}`));
     if (autoUpdate() !== true) return err(dim(`perhr ${v} is out. Install it: perhr update${autoUpdate() === null ? ". Or keep perhr up to date on its own: perhr update --on" : ""}`));
   } catch {}
@@ -220,7 +258,10 @@ export function doctorLine() {
 
 /** perhr update [--on | --off] */
 export async function updateCommand(p, f) {
-  if (f.background) return void (await check({ quiet: true }));
+  if (f.background) {
+    if (process.env.PERHR_NO_UPDATE || process.env.CI) return;
+    return void (await check({ quiet: true }));
+  }
   if (typeof f.after === "string") {
     const r = await after(f.after);
     if (f.json) return r;
@@ -239,7 +280,7 @@ export async function updateCommand(p, f) {
   else if (r.error) out(yellow(`Couldn't reach npm: ${r.error}`));
   else if (r.current) out(green(`perhr ${VERSION} is the latest.`));
   else if (r.major) out(yellow(`perhr ${r.major} is out. It's a bigger change, so it waits for you: see what changed at per.hr/docs/cli, then run npm install -g perhr@${parts(r.major)[0]}`));
-  else if (r.failed) out(yellow(r.why === "unsigned" ? `perhr ${r.failed} is on npm without the signature from per.hr's release, so it wasn't installed.` : `Couldn't install perhr ${r.failed}. Run: npm install -g perhr@${r.failed}`));
+  else if (r.failed) out(yellow(r.why === "unsigned" ? `perhr ${r.failed} is on npm without a provenance record from per.hr's GitHub release, so it wasn't installed.` : `Couldn't install perhr ${r.failed}. Run: npm install -g perhr@${r.failed}`));
   else if (r.updated) {
     saveState({ updated: { ...readState().updated, shown: true } });
     out(green(`Updated to ${r.updated}.`) + (r.claude ? ` Restart Claude Code to load plugin ${r.updated}.` : ""));

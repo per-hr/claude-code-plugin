@@ -1,6 +1,6 @@
 ---
 description: End this session in per.hr: the work is finished. Sends it to Review with a summary for the client
-allowed-tools: Bash(perhr end:*), Bash(node:*)
+allowed-tools: Bash(perhr end:*)
 ---
 
 Write a summary of what this session accomplished, for the client who pays for the work: one to three plain sentences about the result (what now works or changed), with no file names, code, internal details or secrets. Describe the work itself: never mention Claude, AI, agents or the tools used, since the client sees this on their invoice. If I added notes after the command, use them: $ARGUMENTS

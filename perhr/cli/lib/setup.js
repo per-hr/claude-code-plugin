@@ -231,8 +231,10 @@ const STEP = {
     await call("POST", "projects", { name: project, customerId: c.id, ...(projectRate ? { hourlyRate: Number(projectRate) } : {}) }, { interactive: !!projectRate });
     out(green(`Added ${name}, with ${project}.`));
     out(dim(`${name} confirms their address before invoices email them. Until then you can download the PDF and send it yourself.`));
-    if (await confirm(f, `Send ${clientEmail} the confirmation email now?`, !!f.send)) {
-      await call("POST", `clients/${c.id}/confirmation`, {});
+    // Only from a keyboard: Claude Code and scripts never email a client (per.hr refuses it too)
+    if (!tty()) out(dim(`To send ${clientEmail} the confirmation email, run this yourself in a terminal: perhr client emails "${name}" --send`));
+    else if (await confirm({}, `Send ${clientEmail} the confirmation email now?`, !!f.send)) {
+      await call("POST", `clients/${c.id}/confirmation`, {}, { interactive: true });
       out(green("Sent."));
     }
   },
@@ -281,7 +283,7 @@ const STEP = {
       out(dim("  Sending invoices and anything with money is approved on per.hr in your browser; no rule skips that. Everything already in the file stays."));
       if (await confirm(f, "Add them?", !!f.yes)) {
         const r = apply(p, { statusLine: !f["no-status-line"] });
-        out(green("Added.") + (r.backup ? dim(` The previous file is saved as ${r.backup}.`) : ""));
+        out(green("Added.") + (r.backup ? dim(` An earlier copy is saved as ${r.backup}.`) : ""));
       } else out(dim("Skipped. Without the rules, Claude Code asks before every perhr command."));
     } else out(green("The per.hr rules are already in your Claude Code settings."));
     // 4. Compute, with this computer's own key (a key made in per.hr keeps working until it's revoked)
@@ -385,14 +387,14 @@ const STEP = {
       out(dim("  The next time you start Codex, it asks you to review them again. Check them and press t. Recording picks up from there."));
       if (await confirm(f, "Update them?", !!f.yes)) {
         const backup = addHooks();
-        out(green("Updated.") + (backup ? dim(` The previous file is saved as ${backup}.`) : ""));
+        out(green("Updated.") + (backup ? dim(` An earlier copy is saved as ${backup}.`) : ""));
       } else out(dim("Left as they were. They keep recording, listed as Unnamed hook."));
     } else if (here.installed && here.stale) {
       out(`\nSetup updates per.hr's SessionEnd hook in ${HOOKS}: Codex allows it 3 seconds, and it asked for 10.`);
       out(dim("  The next time you start Codex, it asks you to review that one hook again. Check it and press t."));
       if (await confirm(f, "Update it?", !!f.yes)) {
         const backup = addHooks();
-        out(green("Updated.") + (backup ? dim(` The previous file is saved as ${backup}.`) : ""));
+        out(green("Updated.") + (backup ? dim(` An earlier copy is saved as ${backup}.`) : ""));
       } else out(dim("Left as it was. Codex shortens it to 3 seconds itself and notes that once at startup."));
     } else if (here.installed) {
       out(green("\nper.hr's hooks are already in Codex's hooks.json.") + dim(" The hook itself was brought up to this version."));
@@ -402,7 +404,7 @@ const STEP = {
       out(dim("  Everything already in the file stays."));
       if (!(await confirm(f, "Add them?", !!f.yes))) return void out(dim("Skipped. Add them later with perhr setup --step codex."));
       const backup = addHooks();
-      out(green("Added.") + (backup ? dim(` The previous file is saved as ${backup}.`) : ""));
+      out(green("Added.") + (backup ? dim(` An earlier copy is saved as ${backup}.`) : ""));
     }
     if (!here.heard) {
       out(`\nThe next time you start Codex, it shows ${bold("Hooks need review")}:`);

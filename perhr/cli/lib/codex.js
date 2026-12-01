@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DIR } from "./config.js";
+import { backupOnce, DIR, writeTextAtomic } from "./config.js";
 import { HEARD, HOOK_VERSION } from "./codex-hook.js";
 
 // Codex on this computer: per.hr's hook copied to ~/.perhr/codex, and Codex's hooks.json pointing at
@@ -52,7 +52,7 @@ export function installHook() {
   writeFileSync(ENTRY, `// per.hr's hook for Codex, copied here by perhr setup --step codex (perhr ${HOOK_VERSION}).\nimport { run } from "./lib/codex-hook.js";\nrun();\n`);
 }
 
-/** Add per.hr's entries to hooks.json (the previous file is saved beside it). Returns the backup's name, or null. */
+/** Add per.hr's entries to hooks.json (the file as it was before per.hr stays beside it). Returns the backup's name, or null. */
 export function addHooks() {
   const had = existsSync(HOOKS) ? readFileSync(HOOKS, "utf8") : null;
   let file = readHooks();
@@ -69,12 +69,8 @@ export function addHooks() {
     file.hooks[e] = groups;
   }
   mkdirSync(CODEX_HOME, { recursive: true });
-  let backup = null;
-  if (had !== null) {
-    backup = `${HOOKS}.perhr-backup`;
-    writeFileSync(backup, had);
-  }
-  writeFileSync(HOOKS, JSON.stringify(file, null, 2) + "\n");
+  const backup = had !== null ? backupOnce(HOOKS) : null;
+  writeTextAtomic(HOOKS, JSON.stringify(file, null, 2) + "\n", 0o644);
   return backup;
 }
 
@@ -105,7 +101,7 @@ export function removeHooks() {
       }
     }
     // Left alone, byte for byte, when per.hr's hooks weren't in it
-    if (removed) writeFileSync(HOOKS, JSON.stringify(file, null, 2) + "\n");
+    if (removed) writeTextAtomic(HOOKS, JSON.stringify(file, null, 2) + "\n", 0o644);
   }
   rmSync(HOOK_DIR, { recursive: true, force: true });
   return removed;

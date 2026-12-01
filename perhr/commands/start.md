@@ -1,7 +1,7 @@
 ---
 description: Work on per.hr Plan items in this session (PAY-214, a range PAY-214:216, or a list PAY-214+PAY-220)
 argument-hint: <ref, range or list>
-allowed-tools: Bash(perhr start:*), Bash(perhr note:*), Bash(node:*)
+allowed-tools: Bash(perhr start:*), Bash(perhr note:*)
 ---
 
 If this session has already done work, first save its summary so the work so far reaches Review with one: run `perhr note "<one to three plain sentences on the result so far>"` with the Bash tool. Describe only the work and its result; never mention Claude, AI or the tools used. Skip this when nothing has been done yet.

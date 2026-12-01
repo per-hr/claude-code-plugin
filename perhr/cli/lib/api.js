@@ -64,7 +64,11 @@ async function parse(res) {
  * Call /api/v1. `interactive` marks a request typed at a keyboard (rates are only accepted that way;
  * Claude Code gives the commands it runs no keyboard).
  */
-export async function call(method, path, body, { interactive = false, workspace } = {}) {
+/** How long perhr waits for per.hr before giving up (A290-094): long enough for a slow invoice PDF */
+const WAIT_MS = 60_000;
+const offline = (e) => (e?.name === "TimeoutError" ? "it didn't answer in time" : e?.cause?.code ?? e?.message);
+
+export async function call(method, path, body, { interactive = false, workspace, timeout = WAIT_MS } = {}) {
   const k = loadKey(currentTop());
   if (!k) throw new ApiError(401, "unauthorized", "This computer isn't signed in to per.hr.", "perhr login");
   const ws = workspace ?? loadConfig().workspace ?? null;
@@ -74,9 +78,10 @@ export async function call(method, path, body, { interactive = false, workspace 
       method,
       headers: headers({ Authorization: `Bearer ${k.key}`, ...(ws ? { "X-Perhr-Workspace": ws } : {}), ...(interactive ? { "X-Perhr-Interactive": "1" } : {}) }),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (e) {
-    throw new ApiError(0, "offline", `Couldn't reach per.hr (${e.cause?.code ?? e.message}).`, "Check your connection and try again");
+    throw new ApiError(0, "offline", `Couldn't reach per.hr (${offline(e)}).`, "Check your connection and try again");
   }
   return parse(res);
 }
@@ -85,9 +90,9 @@ export async function call(method, path, body, { interactive = false, workspace 
 export async function publicCall(path, body) {
   let res;
   try {
-    res = await fetch(`${apiBase()}/api/v1/${path}`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+    res = await fetch(`${apiBase()}/api/v1/${path}`, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT_MS) });
   } catch (e) {
-    throw new ApiError(0, "offline", `Couldn't reach per.hr (${e.cause?.code ?? e.message}).`);
+    throw new ApiError(0, "offline", `Couldn't reach per.hr (${offline(e)}).`);
   }
   const text = await res.text();
   let data = null;
@@ -101,7 +106,12 @@ export async function publicCall(path, body) {
 export async function sessionCall(body) {
   const k = loadKey(currentTop());
   if (!k) throw new ApiError(401, "unauthorized", "This computer isn't signed in to per.hr.", "perhr login");
-  const res = await fetch(`${apiBase()}/api/agent/cli`, { method: "POST", headers: headers({ Authorization: `Bearer ${k.key}` }), body: JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(`${apiBase()}/api/agent/cli`, { method: "POST", headers: headers({ Authorization: `Bearer ${k.key}` }), body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT_MS) });
+  } catch (e) {
+    throw new ApiError(0, "offline", `Couldn't reach per.hr (${offline(e)}).`, "Check your connection and try again");
+  }
   const text = await res.text();
   if (!res.ok) throw new ApiError(res.status, res.status === 401 ? "unauthorized" : "error", text.trim());
   return text.trim();
