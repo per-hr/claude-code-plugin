@@ -324,7 +324,7 @@ export const COMMANDS = {
     const sub = p[0] ?? "list";
     if (sub === "list") {
       const list = (await call("GET", "projects")).filter((x) => f.all || x.status !== "archived");
-      if (!f.json) table(["Project", "Client", "Status"], list.map((x) => [x.name, x.customer?.name ?? "", x.status]), "No projects yet. Add one: perhr project add");
+      if (!f.json) table(["Project", "Client", "Status"], list.map((x) => [x.name, x.clientName ?? x.customer?.name ?? "Internal", x.status]), "No projects yet. Add one: perhr project add");
       return list;
     }
     if (sub === "add") {
@@ -334,7 +334,7 @@ export const COMMANDS = {
       if (f.rate && !tty()) throw new UsageError("Rates are typed at the keyboard. Run perhr project add yourself in a terminal to set one.");
       if (f["dry-run"]) return { dryRun: true, would: { name, client: client?.name ?? null } };
       const x = await call("POST", "projects", { name, ...(client ? { customerId: client.id } : {}), ...(rate ? { hourlyRate: Number(rate) } : {}) }, { interactive: !!rate });
-      if (!f.json) out(green(`Added ${x.name}.`));
+      if (!f.json) out(green(`Added ${x.name}${client ? `, for ${client.name}` : ", an internal project (no client)"}.`) + (client ? "" : dim(" Its time counts in your hours and reports, with nothing to invoice.")));
       return x;
     }
     throw new UsageError("perhr project list | add");

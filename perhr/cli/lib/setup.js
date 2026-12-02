@@ -208,7 +208,22 @@ const STEP = {
   async clients(f, s) {
     if (!s.business) return out(dim("The team's owner or an admin adds clients. Nothing to do here."));
     for (const c of s.setupClients ?? []) out(`  ${c.name} ${dim(c.email ?? "no email")} ${c.verified ? green("confirmed") : c.sentAt ? yellow("waiting") : dim("not sent")}  ${dim(c.projects.map((p) => p.name).join(", "))}`);
-    if ((s.setupClients ?? []).some((c) => c.email && c.projects.length) && !f.name && !(await confirm(f, "Add another client?", false))) return;
+    for (const p of s.internalProjects ?? []) out(`  ${p.name} ${dim("internal project, no client")}`);
+    const ready = (s.setupClients ?? []).some((c) => c.email && c.projects.length) || (s.internalProjects ?? []).length > 0;
+    if (ready && !f.name && !f.internal && !(await confirm(f, "Add another?", false))) return;
+    // Who the work is for: a client, or your own project (internal: no client, nothing to invoice).
+    // --internal, or --name for a client, answers it without asking.
+    const forWhom = f.internal ? "own" : f.name ? "client" : await choose(f, "for", "Who is this work for?", [
+      { id: "client", label: "A client", hint: "you invoice them for it" },
+      { id: "own", label: "Your own project", hint: "a product you build first and sell versions of later; nothing to invoice" },
+    ]);
+    if (forWhom === "own") {
+      const project = await value(f, "project", "Project name", { fallback: typeof f.internal === "string" ? f.internal : undefined });
+      await call("POST", "projects", { name: project });
+      out(green(`Added ${project}, an internal project (no client).`));
+      out(dim("Its time counts in your hours and reports, with nothing to invoice. When you sell a version, add that client and its own project: perhr setup --step clients"));
+      return;
+    }
     const name = await value(f, "name", "Client name");
     const clientEmail = await value(f, "email", "Their invoice email", { check: email });
     let c;
@@ -336,11 +351,11 @@ const STEP = {
         out(`Your team's projects show here once you're on the team and on a project. Ask the team's owner, then run ${cyan("perhr setup --step repos")} in this folder.`);
         return "stop";
       }
-      throw new Error("Add a client and project first: perhr setup --step clients");
+      throw new Error("Add a client and project, or a project of your own, first: perhr setup --step clients");
     }
     const projectId = f.project
       ? (projects.find((p) => p.id === f.project || p.name.toLowerCase() === String(f.project).toLowerCase())?.id ?? null)
-      : await choose(f, "project", `Which project is ${bold(repo)} for?`, projects.map((p) => ({ id: p.id, label: p.name, hint: [p.clientName, p.where].filter(Boolean).join(" · ") })));
+      : await choose(f, "project", `Which project is ${bold(repo)} for?`, projects.map((p) => ({ id: p.id, label: p.name, hint: [p.clientName ?? "Internal", p.where].filter(Boolean).join(" · ") })));
     if (!projectId) throw new Error(`No project named ${f.project}.`);
     const chosen = projects.find((p) => p.id === projectId);
     const existing = (chosen?.repos ?? []).find((r) => r.repo.toLowerCase() === repo.toLowerCase());
@@ -351,7 +366,9 @@ const STEP = {
     // A project in another workspace (a team's): its clients and their privacy are that workspace's to set
     if (chosen?.ws !== undefined) return;
     const client = projects.find((p) => p.id === projectId)?.clientName;
-    out(dim(`Keep AI Private is on for ${client ?? "this client"}: invoices never mention AI, agent time, compute or models. Change it with perhr client edit "${client ?? ""}" --show-ai.`));
+    // An internal project has no client, so no invoices to keep AI out of
+    if (!client) return;
+    out(dim(`Keep AI Private is on for ${client}: invoices never mention AI, agent time, compute or models. Change it with perhr client edit "${client ?? ""}" --show-ai.`));
   },
 
   async check() {

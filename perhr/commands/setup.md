@@ -11,7 +11,7 @@ Help me finish setting up per.hr for AI, in this chat.
    - account: `perhr setup --step account --note "<anything for per.hr>"`
    - business: `perhr setup --step business --business-name "…" --name "…" --address1 "…" [--address2 "…"] --city "…" --state "…" --zip "…" --country "…" --email …` (the country in two letters, like US)
    - paid: `perhr setup --step paid --stripe`, or instructions with `--zelle`, `--venmo`, `--paypal`, `--payoneer`, `--other`, or both (`--stripe` together with any of the instruction flags); ask me which
-   - clients: `perhr setup --step clients --name "…" --email … --basis time|delivered --project "…"` (the client's confirmation email goes out only when I run `perhr client emails "…" --send` myself in a terminal)
+   - clients: first ask whether the work is for a client or my own project. My own project (internal, no client): `perhr setup --step clients --internal --project "…"`. A client: `perhr setup --step clients --name "…" --email … --basis time|delivered --project "…"` (the client's confirmation email goes out only when I run `perhr client emails "…" --send` myself in a terminal)
    - claude: `perhr setup --step claude --yes --auto-update` (it changes my Claude Code settings: tell me what it adds and ask me first; also ask whether perhr should keep itself up to date, checking once a day and installing new releases in the background, and pass `--no-auto-update` if I say no)
    - repos: `perhr setup --step repos --project "…"` in the repo's folder (ask me which project)
    - check: `perhr setup --step check`; try: tell me how to record a first session
