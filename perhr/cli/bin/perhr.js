@@ -38,6 +38,7 @@ Teams (in a team: perhr workspace use <team>)
 
 Sessions (also /perhr:start and the rest in Claude Code)
   perhr start <Plan item> | pause | resume | end | done | note <text>
+  perhr loop queue AUD-329..AUD-336   A loop's items in order, for "Loop n of m" and "Next"
 
 Every command takes --json. Writes take --dry-run. Rates are typed at the keyboard.
 Sends are approved in your browser on per.hr; --test sends a copy to you only.
@@ -47,7 +48,7 @@ async function main() {
   const argv = process.argv.slice(2);
   const { flags, pos } = parseArgs(argv);
   // --repo <folder>: the session-start note gives Claude this, so a command lands on the right session from any folder
-  if (typeof flags.repo === "string" && ["start", "pause", "resume", "end", "done", "note", "status"].includes(pos[0])) setRepo(flags.repo);
+  if (typeof flags.repo === "string" && ["start", "pause", "resume", "end", "done", "note", "status", "loop"].includes(pos[0])) setRepo(flags.repo);
   const [cmd, ...rest] = pos;
   // Codex's hook, run by hand (Codex itself runs the copy perhr setup --step codex puts in ~/.perhr/codex)
   if (cmd === "hook" && rest[0] === "codex") return (await import("../lib/codex-hook.js")).run();

@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { gitRemote } from "./git.js";
 import { DIR, repoState, safeBase, stateFile, writeJsonAtomic } from "./config.js";
 
-export const HOOK_VERSION = "0.12.0";
+export const HOOK_VERSION = "0.13.0";
 const QUEUE = join(DIR, "queue.jsonl");
 const LOCK = join(DIR, "queue.lock");
 const QUEUE_HOME = DIR;
@@ -357,6 +357,8 @@ async function main() {
     tool: "codex",
     plugin: HOOK_VERSION,
     command: false,
+    // Only whether the prompt starts a loop (/loop); the prompt itself never leaves (0.13.0)
+    ...(name === "UserPromptSubmit" && /^\s*\/loop(\s|$)/.test(String(ev.prompt ?? "")) ? { loop: true } : {}),
     remote: folderOnly ? "" : (g?.remote ?? ""),
     folder: top.split(/[\\/]/).filter(Boolean).pop() ?? "",
     branch: g ? gitBranch(top) : "",

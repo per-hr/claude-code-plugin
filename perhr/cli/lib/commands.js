@@ -168,6 +168,11 @@ export const COMMANDS = {
         else out(dim("No session recording."));
       }
       out(`Today: ${hours(s.today.hoursWorked)} worked, ${hours(s.today.agentHours)} agent`);
+      // Loops (per.hr 0.13.0): one line each, waiting on you first
+      if (s.loops?.length) {
+        out(bold("\nLoops"));
+        for (const l of s.loops) out(`  ${l.state === "waiting" ? cyan("●") : l.state === "working" ? green("●") : dim("○")} ${l.line}${l.warning ? yellow(`  ${l.warning}`) : ""}`);
+      }
       if (s.waiting.length) {
         out(bold("\nWaiting"));
         for (const w of s.waiting) out(`  ${w.what}${dim(`, waiting on ${w.who}`)}${w.fix ? `  ${cyan(w.fix)}` : ""}`);
@@ -177,6 +182,12 @@ export const COMMANDS = {
   },
 
   /** perhr handoff --project [<name>]: a project's history as plain text for a new Claude conversation (hours only, no money) */
+  /** perhr loop queue AUD-329..AUD-336 (or a comma list): the running loop's items in order, for "n of m" and "Next" */
+  async loop(p, f) {
+    if (p[0] !== "queue" || p.length < 2) throw new UsageError("perhr loop queue <Plan items>: for example perhr loop queue AUD-329..AUD-336, or AUD-329,AUD-331,AUD-334");
+    return session("loop-queue", p.slice(1), f);
+  },
+
   async handoff(p, f) {
     if (f.project === undefined) throw new UsageError("perhr handoff --project [<name>]: the project's history, for a new Claude conversation. In a linked folder, --project alone uses its project.");
     const project = await findProject(typeof f.project === "string" ? f.project : null);
@@ -771,6 +782,7 @@ export async function session(cmd, p, f) {
   const text = await sessionCall({
     action: cmd,
     ...(cmd === "start" && p.length ? { ref: [...p, ...opts].join(" ") } : {}),
+    ...(cmd === "loop-queue" ? { ref: p.join(" ") } : {}),
     ...(state?.tool && state.tool !== "claude-code" ? { tool: state.tool } : {}),
     ...((cmd === "end" || cmd === "done" || cmd === "note") && (p.length || typeof f.summary === "string") ? { summary: typeof f.summary === "string" ? f.summary : p.join(" ") } : {}),
     ...(state?.session ? { sessionId: state.session } : {}),

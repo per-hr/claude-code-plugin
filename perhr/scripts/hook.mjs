@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.12.0";
+const VERSION = "0.13.0";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -224,6 +224,8 @@ async function main() {
   const branch = g ? gitBranch(top) : "";
   // Only yes or no: whether the prompt was one of this plugin's commands. The prompt never leaves.
   const command = event === "UserPromptSubmit" && /^\s*\/perhr:/.test(String(input.prompt ?? ""));
+  // The same for /loop (plugin 0.13.0): only whether the prompt starts a loop. The prompt never leaves.
+  const loop = event === "UserPromptSubmit" && /^\s*\/loop(\s|$)/.test(String(input.prompt ?? ""));
   // A folder of repos: the repos in it, and (at a turn's end) new commits in each since the session began
   const kept = !g ? repoState(top) : null;
   const children = !g && event === "SessionStart" ? childRepos(top).map((c) => ({ ...c, repo: folderOnly ? normalizeRepo("", c.root) : c.repo })) : null;
@@ -232,6 +234,7 @@ async function main() {
     tool: "claude-code",
     plugin: VERSION,
     command,
+    ...(loop ? { loop: true } : {}),
     remote: folderOnly ? "" : (g?.remote ?? ""),
     folder: top.split(/[\\/]/).filter(Boolean).pop() ?? "",
     branch,
