@@ -38,6 +38,7 @@ Teams (in a team: perhr workspace use <team>)
 
 Sessions (also /perhr:start and the rest in Claude Code)
   perhr start <Plan item> | pause | resume | end | done | note <text>
+  perhr note --ref <Plan item> <text>  A summary for an item this session already finished (a loop's earlier pass)
   perhr loop queue AUD-329..AUD-336   A loop's items in order, for "Loop n of m" and "Next"
 
 Every command takes --json. Writes take --dry-run. Rates are typed at the keyboard.

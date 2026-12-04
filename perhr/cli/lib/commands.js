@@ -783,6 +783,8 @@ export async function session(cmd, p, f) {
     action: cmd,
     ...(cmd === "start" && p.length ? { ref: [...p, ...opts].join(" ") } : {}),
     ...(cmd === "loop-queue" ? { ref: p.join(" ") } : {}),
+    // perhr note --ref AUD-NNN "…": onto that item's latest record in this session, while it's still in Review
+    ...(cmd === "note" && typeof f.ref === "string" ? { ref: f.ref } : {}),
     ...(state?.tool && state.tool !== "claude-code" ? { tool: state.tool } : {}),
     ...((cmd === "end" || cmd === "done" || cmd === "note") && (p.length || typeof f.summary === "string") ? { summary: typeof f.summary === "string" ? f.summary : p.join(" ") } : {}),
     ...(state?.session ? { sessionId: state.session } : {}),
