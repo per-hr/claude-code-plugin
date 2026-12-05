@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.13.1";
+const VERSION = "0.13.2";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -179,6 +179,41 @@ async function flush(send, budget) {
   }
 }
 
+/**
+ * Tool calls per minute (plugin 0.13.2): each one adds 1 to this minute's count in a small file beside
+ * the heartbeat's mark. Only the counts leave this computer, with the next heartbeat; never the tool,
+ * its input or its output.
+ */
+function countCall(session) {
+  const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16) + ".n");
+  const minute = Math.floor(Date.now() / 60_000) * 60_000;
+  try {
+    mkdirSync(BEATS, { recursive: true });
+    let counts = {};
+    try {
+      counts = JSON.parse(readFileSync(file, "utf8")) || {};
+    } catch {}
+    counts[minute] = (counts[minute] || 0) + 1;
+    writeFileSync(file, JSON.stringify(counts));
+  } catch {}
+}
+
+/** The counts kept since the last heartbeat, as [minute start, calls], and the file emptied */
+function takeCounts(session) {
+  const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16) + ".n");
+  try {
+    const counts = JSON.parse(readFileSync(file, "utf8")) || {};
+    rmSync(file, { force: true });
+    return Object.entries(counts)
+      .map(([m, n]) => [Number(m), Number(n)])
+      .filter(([m, n]) => Number.isFinite(m) && n > 0)
+      .sort((a, b) => a[0] - b[0])
+      .slice(-300);
+  } catch {
+    return [];
+  }
+}
+
 /** True when this session's heartbeat is due (and marks it sent): most tool calls end here, quickly */
 function beatDue(session) {
   const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16));
@@ -217,6 +252,7 @@ async function main() {
   const dir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   // A file edited in a folder of repos: say which repo it's in (from what session start kept)
   if (beat) await touched(server, k.key, input, session, dir);
+  if (beat) countCall(session);
   if (beat && !beatDue(session)) return;
   const g = gitRemote(dir);
   const top = g?.root ?? dir;
@@ -251,9 +287,11 @@ async function main() {
     ...(repos?.length ? { repos } : {}),
   };
 
-  // The heartbeat: sent once, never queued (a late one says nothing), and nothing else changes
+  // The heartbeat: sent once, never queued (a late one says nothing), and nothing else changes. It
+  // carries the tool calls per minute counted since the last one (plugin 0.13.2)
   if (beat) {
-    await post(server, k.key, body, 4000);
+    const activity = takeCounts(session);
+    await post(server, k.key, activity.length ? { ...body, activity } : body, 4000);
     return;
   }
 
