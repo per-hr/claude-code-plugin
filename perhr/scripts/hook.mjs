@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.13.3";
+const VERSION = "0.13.4";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -184,7 +184,7 @@ async function flush(send, budget) {
  * the heartbeat's mark. Only the counts leave this computer, with the next heartbeat; never the tool,
  * its input or its output.
  */
-function countCall(session) {
+function countCall(session, sub = false) {
   const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16) + ".n");
   const minute = Math.floor(Date.now() / 60_000) * 60_000;
   try {
@@ -194,18 +194,24 @@ function countCall(session) {
       counts = JSON.parse(readFileSync(file, "utf8")) || {};
     } catch {}
     counts[minute] = (counts[minute] || 0) + 1;
+    // A subagent's call (plugin 0.13.4): counted apart too, so the chart can show their share. Only the count
+    if (sub) counts[`s${minute}`] = (counts[`s${minute}`] || 0) + 1;
     writeFileSync(file, JSON.stringify(counts));
   } catch {}
 }
 
-/** The counts kept since the last heartbeat, as [minute start, calls], and the file emptied */
+/** The counts kept since the last heartbeat, as [minute start, calls] or [minute start, calls, subagents' calls], and the file emptied */
 function takeCounts(session) {
   const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16) + ".n");
   try {
     const counts = JSON.parse(readFileSync(file, "utf8")) || {};
     rmSync(file, { force: true });
     return Object.entries(counts)
-      .map(([m, n]) => [Number(m), Number(n)])
+      .filter(([m]) => !m.startsWith("s"))
+      .map(([m, n]) => {
+        const sub = Math.min(Number(n), Number(counts[`s${m}`]) || 0);
+        return sub > 0 ? [Number(m), Number(n), sub] : [Number(m), Number(n)];
+      })
       .filter(([m, n]) => Number.isFinite(m) && n > 0)
       .sort((a, b) => a[0] - b[0])
       .slice(-300);
@@ -213,6 +219,23 @@ function takeCounts(session) {
     return [];
   }
 }
+
+/**
+ * A loop's next pass starts (plugin 0.13.4): the heartbeat's clock starts again, so the pass's own counts go
+ * a minute in, as a new session's do, instead of up to four minutes later
+ */
+function restartBeat(session) {
+  const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16));
+  try {
+    mkdirSync(BEATS, { recursive: true });
+    writeFileSync(file, "");
+    rmSync(file + ".1", { force: true });
+  } catch {}
+}
+
+/** Whether a finished Bash call ran perhr start (only yes or no: the command never leaves this computer) */
+const ranPerhrStart = (input) =>
+  input?.tool_name === "Bash" && /(^|[\s"'\/\\&;|(])perhr(\.js|\.cmd)?["']?\s+(?:--\S+\s+(?:"[^"]*"|\S+)\s+)*start\b/.test(String(input?.tool_input?.command ?? ""));
 
 /**
  * True when this session's heartbeat is due (and marks it sent): most tool calls end here, quickly. The
@@ -259,8 +282,11 @@ async function main() {
   const dir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   // A file edited in a folder of repos: say which repo it's in (from what session start kept)
   if (beat) await touched(server, k.key, input, session, dir);
-  if (beat) countCall(session);
-  if (beat && !beatDue(session)) return;
+  if (beat) countCall(session, !!input.agent_id);
+  // A loop's next pass started inside a turn (perhr start): the counts so far go now, and the clock restarts
+  const passByTool = beat && ranPerhrStart(input);
+  if (passByTool) restartBeat(session);
+  else if (beat && !beatDue(session)) return;
   const g = gitRemote(dir);
   const top = g?.root ?? dir;
   const folderOnly = ["true", "1"].includes(env("CLAUDE_PLUGIN_OPTION_FOLDER_ONLY", "CLAUDE_PLUGIN_OPTION_folder_only")) || existsSync(join(HOME, "folder-only"));
@@ -273,8 +299,12 @@ async function main() {
   const kept = !g ? repoState(top) : null;
   const children = !g && event === "SessionStart" ? childRepos(top).map((c) => ({ ...c, repo: folderOnly ? normalizeRepo("", c.root) : c.repo })) : null;
   const repos = !g && event === "Stop" && kept?.session === session ? newCommits(kept) : null;
-  // A turn's end carries the tool calls counted since the last heartbeat (plugin 0.13.3): counts only
-  const turnCounts = event === "Stop" ? takeCounts(session) : [];
+  // A prompt that starts a loop's pass: /loop, or /perhr:start (plugin 0.13.4). Only yes or no
+  const passByPrompt = loop || (event === "UserPromptSubmit" && /^\s*\/perhr:start(\s|$)/.test(String(input.prompt ?? "")));
+  if (passByPrompt) restartBeat(session);
+  // A turn's end carries the tool calls counted since the last heartbeat (plugin 0.13.3), and so does a pass's
+  // start, so the counts so far land on the pass they belong to (0.13.4): counts only
+  const turnCounts = event === "Stop" || passByPrompt ? takeCounts(session) : [];
   const body = {
     tool: "claude-code",
     plugin: VERSION,

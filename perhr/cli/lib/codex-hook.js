@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { gitRemote } from "./git.js";
 import { DIR, repoState, safeBase, stateFile, writeJsonAtomic } from "./config.js";
 
-export const HOOK_VERSION = "0.13.3";
+export const HOOK_VERSION = "0.13.4";
 const QUEUE = join(DIR, "queue.jsonl");
 const LOCK = join(DIR, "queue.lock");
 const QUEUE_HOME = DIR;
