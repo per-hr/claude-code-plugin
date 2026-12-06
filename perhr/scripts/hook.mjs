@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.13.2";
+const VERSION = "0.13.3";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -214,12 +214,19 @@ function takeCounts(session) {
   }
 }
 
-/** True when this session's heartbeat is due (and marks it sent): most tool calls end here, quickly */
+/**
+ * True when this session's heartbeat is due (and marks it sent): most tool calls end here, quickly. The
+ * first goes at once; the second as soon as a minute has passed, so a new session's chart has counts in
+ * its first minutes (plugin 0.13.3); then every BEAT_MS as before.
+ */
 function beatDue(session) {
   const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16));
+  const early = file + ".1";
   const now = Date.now();
   try {
-    if (now - statSync(file).mtimeMs < BEAT_MS) return false;
+    const age = now - statSync(file).mtimeMs;
+    if (age < BEAT_MS && (age < 60_000 || existsSync(early))) return false;
+    if (age < BEAT_MS) writeFileSync(early, "");
   } catch {}
   try {
     mkdirSync(BEATS, { recursive: true });
@@ -266,6 +273,8 @@ async function main() {
   const kept = !g ? repoState(top) : null;
   const children = !g && event === "SessionStart" ? childRepos(top).map((c) => ({ ...c, repo: folderOnly ? normalizeRepo("", c.root) : c.repo })) : null;
   const repos = !g && event === "Stop" && kept?.session === session ? newCommits(kept) : null;
+  // A turn's end carries the tool calls counted since the last heartbeat (plugin 0.13.3): counts only
+  const turnCounts = event === "Stop" ? takeCounts(session) : [];
   const body = {
     tool: "claude-code",
     plugin: VERSION,
@@ -285,6 +294,7 @@ async function main() {
     },
     // Each repo in the folder with new commits this session: its name, branch and how many (plugin 0.7.7)
     ...(repos?.length ? { repos } : {}),
+    ...(turnCounts.length ? { activity: turnCounts } : {}),
   };
 
   // The heartbeat: sent once, never queued (a late one says nothing), and nothing else changes. It
