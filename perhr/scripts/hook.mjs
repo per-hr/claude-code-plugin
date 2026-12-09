@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.13.4";
+const VERSION = "0.13.5";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -233,6 +233,44 @@ function restartBeat(session) {
   } catch {}
 }
 
+/**
+ * Whether this prompt is one a loop sent itself (plugin 0.13.5): the session's first /loop prompt is the
+ * person's, and a later prompt with the same text (each /loop pass sends it again; a timed loop sends the
+ * prompt without "/loop 5m") is the loop's own. Only a hash of that text is kept here, beside the heartbeat's
+ * mark, and only yes or no leaves this computer: per.hr leaves those prompts out of Leverage's prompt count,
+ * never out of your time. A prompt typed into a running loop, or an answer to its question, still counts.
+ */
+function loopSent(session, prompt) {
+  const text = String(prompt ?? "").trim();
+  if (!text) return false;
+  // Claude Code's own self-paced loop, which it fills in when it fires
+  if (/^<<autonomous-loop(-dynamic)?>>$/.test(text)) return true;
+  const file = join(BEATS, createHash("sha256").update(session).digest("hex").slice(0, 16) + ".loop");
+  const hash = (t) => createHash("sha256").update(t.replace(/\s+/g, " ")).digest("hex");
+  let kept = null;
+  try {
+    kept = JSON.parse(readFileSync(file, "utf8"));
+  } catch {}
+  const isLoop = /^\/loop(\s|$)/.test(text);
+  const mine = hash(text);
+  if (kept && (kept.loop === mine || kept.inner === mine)) {
+    // Kept fresh while the loop runs, so the day-old sweep never takes it
+    try {
+      utimesSync(file, new Date(), new Date());
+    } catch {}
+    return true;
+  }
+  if (isLoop) {
+    // A new loop, typed: remember its text (and the prompt inside it, without /loop and its interval)
+    const inner = text.replace(/^\/loop\s*/, "").replace(/^\d+[smhd]\s+/, "").replace(/\s+every\s+\d+\s*[a-z]+\s*$/i, "").trim();
+    try {
+      mkdirSync(BEATS, { recursive: true });
+      writeFileSync(file, JSON.stringify({ loop: mine, ...(inner ? { inner: hash(inner) } : {}) }));
+    } catch {}
+  }
+  return false;
+}
+
 /** Whether a finished Bash call ran perhr start (only yes or no: the command never leaves this computer) */
 const ranPerhrStart = (input) =>
   input?.tool_name === "Bash" && /(^|[\s"'\/\\&;|(])perhr(\.js|\.cmd)?["']?\s+(?:--\S+\s+(?:"[^"]*"|\S+)\s+)*start\b/.test(String(input?.tool_input?.command ?? ""));
@@ -295,6 +333,8 @@ async function main() {
   const command = event === "UserPromptSubmit" && /^\s*\/perhr:/.test(String(input.prompt ?? ""));
   // The same for /loop (plugin 0.13.0): only whether the prompt starts a loop. The prompt never leaves.
   const loop = event === "UserPromptSubmit" && /^\s*\/loop(\s|$)/.test(String(input.prompt ?? ""));
+  // A prompt the loop sent itself (plugin 0.13.5): only yes or no. Leverage leaves it out; every clock counts it
+  const auto = event === "UserPromptSubmit" && loopSent(session, input.prompt);
   // A folder of repos: the repos in it, and (at a turn's end) new commits in each since the session began
   const kept = !g ? repoState(top) : null;
   const children = !g && event === "SessionStart" ? childRepos(top).map((c) => ({ ...c, repo: folderOnly ? normalizeRepo("", c.root) : c.repo })) : null;
@@ -310,6 +350,7 @@ async function main() {
     plugin: VERSION,
     command,
     ...(loop ? { loop: true } : {}),
+    ...(auto ? { auto: true } : {}),
     remote: folderOnly ? "" : (g?.remote ?? ""),
     folder: top.split(/[\\/]/).filter(Boolean).pop() ?? "",
     branch,

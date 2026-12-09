@@ -1,6 +1,6 @@
 {
   "name": "perhr",
-  "version": "0.13.4",
+  "version": "0.13.5",
   "description": "Bill clients for your Codex work: per.hr records your time, agent time, tokens and what shipped, matched to the client, project and Plan item. Only repos you link in per.hr are recorded; prompts and code are never sent.",
   "author": { "name": "per.hr", "url": "https://per.hr" },
   "homepage": "https://per.hr/ai/codex",
