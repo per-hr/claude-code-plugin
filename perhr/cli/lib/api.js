@@ -117,4 +117,27 @@ export async function sessionCall(body) {
   return text.trim();
 }
 
+/**
+ * perhr agent (any agent reporting its own work): JSON back, { ok, text, id?, tasks? }. Run in a repo, the
+ * task records where that repo is connected; elsewhere, in the workspace chosen with perhr workspace use.
+ */
+export async function reportCall(body) {
+  const k = loadKey(currentTop());
+  if (!k) throw new ApiError(401, "unauthorized", "This computer isn't signed in to per.hr.", "perhr login");
+  const ws = loadConfig().workspace ?? null;
+  let res;
+  try {
+    res = await fetch(`${apiBase()}/api/agent/report`, { method: "POST", headers: headers({ Authorization: `Bearer ${k.key}`, ...(ws ? { "X-Perhr-Workspace": ws } : {}) }), body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT_MS) });
+  } catch (e) {
+    throw new ApiError(0, "offline", `Couldn't reach per.hr (${offline(e)}).`, "Check your connection and try again");
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  if (!res.ok || !data?.ok) throw new ApiError(res.status, res.status === 401 ? "unauthorized" : res.status === 404 ? "not_found" : "error", (data?.text ?? text).trim() || `per.hr answered ${res.status}.`);
+  return data;
+}
+
 export const computer = () => ({ deviceName: hostname().slice(0, 80), platform: platform(), clientVersion: VERSION });

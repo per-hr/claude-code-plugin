@@ -42,9 +42,15 @@ Sessions (also /perhr:start and the rest in Claude Code, /perhr-start in Grok Bu
   perhr note --ref <Plan item> <text>  A summary for an item this session already finished (a loop's earlier pass)
   perhr loop queue AUD-329..AUD-336   A loop's items in order, for "Loop n of m" and "Next"
 
+Any agent (a bot, a script, any agent with no per.hr hooks) reports its own work, live in per.hr
+  perhr agent start --title "…" [--project <name>] [--ref AUD-123] [--agent "<name>"]   Prints the task's id
+  perhr agent note "…" [--id <task>]       Progress so far; keeps the task live
+  perhr agent end --summary "…" [--id <task>]   Done: it waits in Review
+  perhr agent status                       Open tasks (without --id, note and end use the newest from here)
+
 Every command takes --json. Writes take --dry-run. Rates are typed at the keyboard.
 Sends are approved in your browser on per.hr; --test sends a copy to you only.
-Docs: ${"https://per.hr/docs/claude-code"} · Codex: ${"https://per.hr/ai/codex"}`;
+Docs: ${"https://per.hr/docs/claude-code"} · Codex: ${"https://per.hr/ai/codex"} · Any agent: ${"https://per.hr/docs/agent-report"}`;
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -67,6 +73,7 @@ async function main() {
   if (cmd !== "uninstall") maybeCheck();
   let result;
   if (SESSION.has(cmd)) result = await session(cmd, rest, flags);
+  else if (cmd === "agent") result = await (await import("../lib/agent.js")).agent(rest, flags);
   else if (COMMANDS[cmd]) result = await COMMANDS[cmd](rest, flags);
   else throw new UsageError(`Unknown command: ${cmd}. See perhr help.`);
   if (flags.json && result !== undefined) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
