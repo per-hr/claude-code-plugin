@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { apiBase, DIR, forgetKey, loadConfig, loadKey, saveConfig, sessionState } from "./config.js";
 import { removeOurs, SETTINGS } from "./claude-settings.js";
 import { login } from "./login.js";
-import { codexLines, setup, setupStatus } from "./setup.js";
+import { codexLines, grokLines, setup, setupStatus } from "./setup.js";
+import { grokHere, removeHooks as removeGrokHooks } from "./grok.js";
 import { codexHere, removeHooks } from "./codex.js";
 import { desktop, installedDesktop } from "./desktop.js";
 import { askClientPayment, showClientPayment } from "./client-payment.js";
@@ -109,6 +110,9 @@ export const COMMANDS = {
     // per.hr's Codex hooks, where they were set up: out of Codex's hooks.json before their script is deleted
     const cx = codexHere();
     const codex = cx.installed || cx.partly ? removeHooks() > 0 : false;
+    // And Grok Build's: per.hr's hooks file, commands and skill
+    const gk = grokHere();
+    const grok = gk.installed || gk.partly || gk.commands ? removeGrokHooks() > 0 || gk.commands : false;
     const hadDir = existsSync(DIR);
     if (hadDir) rmSync(DIR, { recursive: true, force: true });
     if (!f.json) {
@@ -116,6 +120,7 @@ export const COMMANDS = {
       if (!disconnected && hadKey) out(`  ${yellow("○")} per.hr couldn't be told, so this computer's key still works there. Disconnect it on per.hr: Configure → Devices & Keys.`);
       out(`  ${plugin ? green("✓") : yellow("○")} ${plugin ? "The plugin is uninstalled." : "Claude Code didn't uninstall the plugin (it may not be installed). To check: claude plugin list"}`);
       if (codex) out(`  ${green("✓")} per.hr's hooks are out of Codex's hooks.json.`);
+      if (grok) out(`  ${green("✓")} per.hr's hooks and /perhr- commands are out of Grok Build.`);
       if (settingsError) out(`  ${yellow("○")} ${settingsError}`);
       else out(`  ${green("✓")} Claude Code settings: ${settings.rules} rules${settings.statusLine ? ", the status line" : ""}${settings.compute ? ", compute" : ""} removed${settings.rules || settings.statusLine || settings.compute ? dim(` (an earlier copy is ${SETTINGS}.perhr-backup)`) : ""}.`);
       out(dim("\nStill yours to do, if they apply:"));
@@ -123,7 +128,7 @@ export const COMMANDS = {
       out(dim("  The perhr command, if you installed it for every terminal: npm uninstall -g perhr"));
       out(dim("  Closing your per.hr account is separate, in Settings on per.hr."));
     }
-    return { removed: true, disconnected, plugin, settings, settingsError, ...(codex ? { codex } : {}), deleted: hadDir ? DIR : null };
+    return { removed: true, disconnected, plugin, settings, settingsError, ...(codex ? { codex } : {}), ...(grok ? { grok } : {}), deleted: hadDir ? DIR : null };
   },
 
   async whoami(_p, f) {
@@ -210,6 +215,7 @@ export const COMMANDS = {
         out(`  ${yellow("○")} The Claude Code plugin is ${plugin.version} and perhr is ${VERSION}; they're released together.${dim("  → npx perhr@latest setup --step claude")}`);
       else out(`  ${green("✓")} Claude Code plugin ${plugin.version}, the same as perhr`);
       for (const l of codexLines()) out(l);
+      for (const l of grokLines()) out(l);
       const app = installedDesktop();
       if (app !== null) out(`  ${green("✓")} per.hr Desktop ${app || "installed"}`);
       out((await import("./update.js")).doctorLine());

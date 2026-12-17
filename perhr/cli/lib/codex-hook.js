@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { gitRemote } from "./git.js";
 import { DIR, repoState, safeBase, stateFile, writeJsonAtomic } from "./config.js";
 
-export const HOOK_VERSION = "0.13.5";
+export const HOOK_VERSION = "0.14.0";
 const QUEUE = join(DIR, "queue.jsonl");
 const LOCK = join(DIR, "queue.lock");
 const QUEUE_HOME = DIR;
@@ -36,7 +36,7 @@ const hash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const n = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 
 /** This computer's own key (perhr login). Codex is set up only after signing in. */
-function keyOf() {
+export function keyOf() {
   if (process.env.PERHR_KEY) return process.env.PERHR_KEY.trim();
   try {
     return JSON.parse(readFileSync(join(DIR, "credentials.json"), "utf8"))?.key ?? null;
@@ -45,7 +45,7 @@ function keyOf() {
   }
 }
 
-const server = () => {
+export const server = () => {
   if (process.env.PERHR_API) return safeBase(process.env.PERHR_API);
   try {
     return safeBase(JSON.parse(readFileSync(join(DIR, "config.json"), "utf8"))?.api);
@@ -54,11 +54,11 @@ const server = () => {
   }
 };
 
-async function post(key, body, ms) {
+export async function post(key, body, ms, agent = "codex") {
   try {
     const res = await fetch(`${server()}/api/agent/hooks`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "User-Agent": `perhr-codex/${HOOK_VERSION}` },
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "User-Agent": `perhr-${agent}/${HOOK_VERSION}` },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(ms),
     });
@@ -67,7 +67,7 @@ async function post(key, body, ms) {
     return { status: 0, text: "" };
   }
 }
-const retry = (s) => s === 0 || s === 429 || s >= 500;
+export const retry = (s) => s === 0 || s === 429 || s >= 500;
 
 /**
  * The queue's lock: one flush at a time. It holds a token, so a flush that outlives the 60-second
@@ -92,7 +92,7 @@ function unlock(token) {
 }
 
 /** Waiting events go to the end of the queue file; only a flush ever takes lines out, and it takes the whole file aside first */
-function queue(item) {
+export function queue(item) {
   mkdirSync(QUEUE_HOME, { recursive: true });
   appendFileSync(QUEUE, JSON.stringify(item) + "\n", { mode: 0o600 });
 }
@@ -115,7 +115,7 @@ function sending() {
  * meanwhile go into a new file and are never erased, and the aside file is rewritten after each event
  * per.hr takes, so a flush cut short (a hook's time limit) doesn't send those again (A290-010, 011).
  */
-async function flush(send, budget) {
+export async function flush(send, budget) {
   if (!existsSync(QUEUE) && !sending().length) return true;
   const token = lock();
   if (!token) return false;

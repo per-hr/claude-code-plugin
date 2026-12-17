@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { childRepos, commitsSince, gitRemote, headOf, normalizeRepo, repoOfFile } from "../cli/lib/git.js";
 import { repoState, stateFile, writeJsonAtomic } from "../cli/lib/config.js";
 
-const VERSION = "0.13.5";
+const VERSION = "0.14.0";
 const HOME = process.env.PERHR_HOME || join(homedir(), ".perhr");
 const QUEUE = join(HOME, "queue.jsonl");
 const LOCK = join(HOME, "queue.lock");
@@ -304,6 +304,9 @@ function beatDue(session) {
 }
 
 async function main() {
+  // Grok Build runs Claude Code's hooks too (from settings, and from plugins it's told to load), and records
+  // its sessions with per.hr's own hook for it: step aside, so each session records once, as Grok Build (0.14.0)
+  if (process.env.GROK_SESSION_ID || process.env.GROK_HOOK_EVENT) return;
   const k = keyOf();
   if (!k) return;
   const server = safeBase(env("PERHR_SERVER", "CLAUDE_PLUGIN_OPTION_SERVER", "CLAUDE_PLUGIN_OPTION_server"));

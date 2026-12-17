@@ -10,6 +10,7 @@ Get started
   npx perhr setup            Set up per.hr for AI, step by step
   perhr setup status         What's done and what's next
   perhr setup --step codex   Add per.hr's hooks to Codex (--remove takes them out)
+  perhr setup --step grok    Add per.hr's hooks and commands to Grok Build (--remove takes them out)
   perhr login | logout       Sign this computer in or out (approve at per.hr/device)
   perhr whoami | status      Who you are, and what's waiting
   perhr doctor               Check the connection
@@ -36,7 +37,7 @@ Teams (in a team: perhr workspace use <team>)
   perhr timesheets [--week YYYY-MM-DD] | approve <person> | approve --all | send-back <person> --note … | submit
   perhr pay | pay file [--out payouts.csv] | pay open
 
-Sessions (also /perhr:start and the rest in Claude Code)
+Sessions (also /perhr:start and the rest in Claude Code, /perhr-start in Grok Build)
   perhr start <Plan item> | pause | resume | end | done | note <text>
   perhr note --ref <Plan item> <text>  A summary for an item this session already finished (a loop's earlier pass)
   perhr loop queue AUD-329..AUD-336   A loop's items in order, for "Loop n of m" and "Next"
@@ -53,6 +54,8 @@ async function main() {
   const [cmd, ...rest] = pos;
   // Codex's hook, run by hand (Codex itself runs the copy perhr setup --step codex puts in ~/.perhr/codex)
   if (cmd === "hook" && rest[0] === "codex") return (await import("../lib/codex-hook.js")).run();
+  // Grok Build's, the same way (~/.perhr/grok holds the copy Grok Build runs)
+  if (cmd === "hook" && rest[0] === "grok") return (await import("../lib/grok-hook.js")).run();
   if (flags.version || cmd === "version") return out(VERSION);
   if (!cmd || flags.help || cmd === "help") return out(HELP);
   if (cmd === "update") {

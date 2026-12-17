@@ -98,7 +98,7 @@ export function partsHere() {
   try {
     claude = /\bperhr@perhr\b/.test(execFileSync("claude", ["plugin", "list"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], shell, timeout: 15_000 }));
   } catch {}
-  return { claude, codex: existsSync(join(DIR, "codex", "hook.mjs")) };
+  return { claude, codex: existsSync(join(DIR, "codex", "hook.mjs")), grok: existsSync(join(DIR, "grok", "hook.mjs")) };
 }
 
 /** The question in perhr setup, asked once. What it lists is what this computer has. */
@@ -113,7 +113,7 @@ export async function askAutoUpdate(f, confirm) {
   // Without a terminal and without a flag, nobody was asked: leave it unchosen
   if (!tty()) return;
   const here = partsHere();
-  const what = ["the perhr command", here.claude ? "the Claude Code plugin" : null, here.codex ? "the Codex hook" : null].filter(Boolean);
+  const what = ["the perhr command", here.claude ? "the Claude Code plugin" : null, here.codex ? "the Codex hook" : null, here.grok ? "the Grok Build hook" : null].filter(Boolean);
   const list = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
   out(`\n${bold("Keep per.hr up to date on this computer?")}`);
   out(dim(`  Once a day, perhr checks for a newer release and installs it in the background: ${list}.`));
@@ -191,8 +191,18 @@ export async function after(from) {
       codex = true;
     } catch {}
   }
-  saveState({ updated: { from, to: VERSION, at: new Date().toISOString(), claude, codex, shown: false }, failed: null });
-  return { from, to: VERSION, claude, codex };
+  let grok = false;
+  if (here.grok) {
+    try {
+      // The same command stays in Grok Build's hooks file; the copy, its commands and its skill change
+      const g = await import("./grok.js");
+      g.installHook();
+      g.addCommands();
+      grok = true;
+    } catch {}
+  }
+  saveState({ updated: { from, to: VERSION, at: new Date().toISOString(), claude, codex, grok, shown: false }, failed: null });
+  return { from, to: VERSION, claude, codex, grok };
 }
 
 /** The background check (and perhr update in the foreground) */

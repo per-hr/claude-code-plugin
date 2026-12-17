@@ -8,6 +8,7 @@ import { login } from "./login.js";
 import { bold, choose, chooseMany, confirm, cyan, dim, fromNpx, green, money, openBrowser, out, tty, typed, value, yellow } from "./ui.js";
 import { gitRemote } from "./git.js";
 import { addHooks, codexHere, COMMAND, EVENTS, HOOK_NAME, HOOKS, installHook, removeHooks } from "./codex.js";
+import * as grok from "./grok.js";
 import { askAutoUpdate } from "./update.js";
 import { desktop, offerDesktop } from "./desktop.js";
 import { askClientPayment } from "./client-payment.js";
@@ -383,6 +384,37 @@ const STEP = {
     else if (!existsSync(join(DIR, "plugin.json"))) out(`  ${yellow("○")} The plugin is installed and hasn't started a session yet. Start Claude Code in a linked folder and send a message.`);
     else out(`  ${green("✓")} The Claude Code plugin has started a session on this computer.`);
     for (const l of codexLines()) out(l);
+    for (const l of grokLines()) out(l);
+  },
+
+  // Grok Build, for accounts it's turned on for (GET me says ai.grok): a file of per.hr's own in Grok
+  // Build's personal hooks folder (no trust step for personal hooks), and per.hr's commands and skill.
+  async grok(f) {
+    if (f.remove) {
+      const n = grok.removeHooks();
+      out(n ? green(`Removed per.hr's hooks (${grok.HOOKS}) and its /perhr- commands from Grok Build.`) : dim("per.hr's hooks weren't in Grok Build."));
+      return;
+    }
+    out("per.hr records Grok Build sessions with a hook: a small script Grok Build runs when a session starts, when you prompt, as it uses tools and when a turn ends.");
+    out(dim("  It sends what the Claude Code plugin sends (the session, its times, the repo and branch, tool calls per minute) and Grok Build's token counts by model."));
+    out(dim("  Never your prompts, your code, or Grok Build's replies."));
+    const here = grok.grokHere();
+    if (!here.grok) out(yellow(`\nGrok Build hasn't run on this computer yet (there's no ${dirname(dirname(grok.HOOKS))}). Setup adds the hooks anyway; Grok Build picks them up when you install it.`));
+    grok.installHook();
+    if (here.installed && here.commands) {
+      out(green("\nper.hr's hooks and commands are already in Grok Build.") + dim(" The hook itself was brought up to this version."));
+      grok.addCommands();
+    } else {
+      out(`\nSetup writes ${grok.HOOKS} (${grok.EVENTS.length} hooks that run ${grok.COMMAND}),`);
+      out("and the commands /perhr-start, /perhr-end, /perhr-pause, /perhr-resume, /perhr-status and /perhr-review in Grok Build.");
+      out(dim("  Nothing else of Grok Build's changes."));
+      if (!(await confirm(f, "Add them?", !!f.yes))) return void out(dim("Skipped. Add them later with perhr setup --step grok."));
+      const skipped = grok.addHooks();
+      out(green("Added.") + (skipped.length ? yellow(` Left alone, since files of that name are someone else's: ${skipped.join(", ")}.`) : ""));
+    }
+    out(dim("\nStart Grok Build in a linked folder: per.hr records from its first prompt. perhr doctor shows when per.hr has heard from the hook."));
+    await installCommand(f);
+    await askAutoUpdate(f, confirm);
   },
 
   // Codex, for accounts with per.hr for AI (GET me says ai.codex). Run by the agents step beside
@@ -451,6 +483,12 @@ const STEP = {
       out(`  2. Run ${cyan(typed("perhr end"))} in a terminal in that folder when it's done.`);
       out(`  3. Open ${cyan("perhr review")} to see the session.`);
     }
+    if (grok.grokHere().installed) {
+      out(`${claude || codex ? "\n" : ""}In Grok Build, in a linked folder:`);
+      out(`  1. Ask for a small change.`);
+      out(`  2. Run ${cyan("/perhr-end")} when it's done.`);
+      out(`  3. Open ${cyan("perhr review")} to see the session.`);
+    }
   },
 
   async done() {
@@ -467,14 +505,38 @@ export function codexLines() {
   return [`  ${green("✓")} Codex has run per.hr's hook (${c.heard.version}, last ${new Date(c.heard.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}).`];
 }
 
+/** Grok Build on this computer, for perhr doctor and the check step: nothing at all unless per.hr's hooks were set up here */
+export function grokLines() {
+  const c = grok.grokHere();
+  if (!c.installed && !c.partly && !c.files) return [];
+  if (!c.installed) return [`  ${yellow("○")} per.hr's Grok Build hooks are missing from ${grok.HOOKS}.${dim("  → perhr setup --step grok")}`];
+  if (!c.commands) return [`  ${yellow("○")} per.hr's /perhr- commands are missing from Grok Build.${dim("  → perhr setup --step grok")}`];
+  if (!c.heard) return [`  ${yellow("○")} per.hr's hooks are in Grok Build and haven't run yet. Start Grok Build in a linked folder and send a message.`];
+  return [`  ${green("✓")} Grok Build has run per.hr's hook (${c.heard.version}, last ${new Date(c.heard.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}).`];
+}
+
+/** Grok Build is available to this account: turned on person by person in per.hr until it launches */
+const grokOn = async () => !!(await call("GET", "me").catch(() => null))?.ai?.grok;
+/** Grok Build is on this computer: its folder (~/.grok), or grok on the PATH */
+function grokInstalled() {
+  if (grok.grokHere().grok) return true;
+  try {
+    execFileSync(process.platform === "win32" ? "where" : "which", ["grok"], { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Codex is available to this account: everyone with per.hr for AI */
 const codexOn = async () => !!(await call("GET", "me").catch(() => null))?.ai?.codex;
 
 export async function setup(f) {
   if (f.step) {
     if (f.step === "desktop") return void (await desktop(f));
-    if (!STEP[f.step]) throw new Error(`Steps: ${STEPS.join(", ")}, codex, desktop.`);
+    if (!STEP[f.step]) throw new Error(`Steps: ${STEPS.join(", ")}, codex, grok, desktop.`);
     if (f.step === "codex" && !f.remove && !(await codexOn())) throw new Error("Codex recording comes with per.hr for AI. Request access at https://per.hr/request-ai, then run this again.");
+    if (f.step === "grok" && !f.remove && !(await grokOn())) throw new Error("Grok Build recording isn't on for this account yet. per.hr turns it on person by person while it's in testing.");
     const s = f.step === "account" ? null : await call("GET", "setup");
     await STEP[f.step](f, s);
     return f.json ? call("GET", "setup") : undefined;
@@ -513,10 +575,12 @@ async function agents(f, s, st) {
   const codex = (await codexOn()) ? codexHere() : null;
   const doClaude = claude.claude && (!st.done || !claude.plugin || !claude.rules);
   const doCodex = !!codex?.codex && !codex.installed;
+  const gk = (await grokOn()) ? { here: grok.grokHere(), on: grokInstalled() } : null;
+  const doGrok = !!gk?.on && !(gk.here.installed && gk.here.commands);
   // Both already set up here, or nothing on this computer to say anything about
-  if (!doClaude && !doCodex && (claude.claude || codex?.installed)) return;
+  if (!doClaude && !doCodex && !doGrok && (claude.claude || codex?.installed || gk?.here.installed)) return;
   out(`\n${bold(st.title)}`);
-  if (!claude.claude && !codex?.codex && !codex?.installed) {
+  if (!claude.claude && !codex?.codex && !codex?.installed && !gk?.on && !gk?.here.installed) {
     out(yellow(codex ? "Neither Claude Code nor Codex was found on this computer." : "Claude Code wasn't found on this computer."));
     out(`Install ${codex ? "one" : "it"}, then run ${cyan(typed("perhr setup"))} again. Setup goes on with the rest meanwhile.`);
     return;
@@ -529,6 +593,10 @@ async function agents(f, s, st) {
     out(`${doClaude ? "\n" : ""}${bold("Codex")}`);
     await STEP.codex(f);
   } else if (codex && !codex.codex && !codex.installed) out(dim(`Codex hasn't run on this computer, so setup leaves its hooks out. Add them later with ${typed("perhr setup --step codex")}.`));
+  if (doGrok) {
+    out(`${doClaude || doCodex ? "\n" : ""}${bold("Grok Build")}`);
+    await STEP.grok(f);
+  } else if (gk && !gk.on && !gk.here.installed) out(dim(`Grok Build isn't on this computer, so setup leaves its hooks out. Add them later with ${typed("perhr setup --step grok")}.`));
 }
 
 export { money };
