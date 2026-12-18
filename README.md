@@ -1,4 +1,4 @@
-<a href="https://per.hr/ai"><img src="assets/banner.jpg" alt="per.hr for AI (beta): bill clients for the work you ship with Claude Code and Codex. per.hr records each session: your time, agent time, compute and what shipped." width="100%"></a>
+<a href="https://per.hr/ai"><img src="assets/banner.jpg" alt="per.hr for AI (beta): bill clients for the work you ship with Claude Code, Codex and Grok Build. per.hr records each session: your time, agent time, compute and what shipped." width="100%"></a>
 
 # per.hr for Claude Code
 
@@ -41,6 +41,14 @@ codex plugin marketplace add per-hr/claude-code-plugin
 ```
 
 Then install per.hr from the plugin directory in Codex desktop, review its hooks when Codex asks, and sign this computer in once with `npx perhr setup`. The plugin's hook script is kept the same between versions, so updates shouldn't ask you to review it again. If the CLI's hooks are already in Codex's hooks.json, the plugin's hook steps aside, so no session is recorded twice. The plugin also adds a `$perhr` skill that tells Codex how to start and end Plan items with `npx perhr`.
+
+## Grok Build
+
+per.hr records xAI's Grok Build sessions too, beside Claude Code and Codex. Run `npx perhr setup` and say yes when it asks about Grok Build, or `perhr setup --step grok` on a computer that's already set up. The CLI writes per.hr's own hooks file in Grok Build's personal hooks folder (`~/.grok/hooks/perhr.json`) and adds `/perhr-start`, `/perhr-end` and the other commands, named with a hyphen. Personal hooks run without a trust step, so recording starts with your next session. Grok Build can also run Claude Code's hooks; this plugin's hook steps aside in a Grok Build session, so each session records once, as Grok Build. More: [per.hr With Grok Build](https://per.hr/ai/grok-build).
+
+## Any Agent
+
+A bot, a script or another agent with no per.hr hooks reports its own work with `perhr agent start`, `perhr agent note` and `perhr agent end`. It shows live in per.hr and waits in Review. More: [Report Work From Any Agent](https://per.hr/docs/agent-report).
 
 ## per.hr Desktop
 
